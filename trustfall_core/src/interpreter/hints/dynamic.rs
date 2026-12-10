@@ -4,6 +4,7 @@ use crate::{
     interpreter::{
         Adapter, AsVertex, ContextIterator, ContextOutcomeIterator, InterpretedQuery, TaggedValue,
         VertexIterator,
+        erasure::BoxedIterators,
         execution::{
             QueryCarrier, compute_context_field_with_separate_value,
             compute_fold_specific_field_with_separate_value,
@@ -271,8 +272,9 @@ impl<'a> DynamicallyResolvedValue<'a> {
             &mut carrier,
             self.resolve_on_component,
             context_field,
-            contexts,
-        );
+            contexts.into(),
+        )
+        .into();
 
         let field_name = context_field.field_name.clone();
         let field_type = context_field.field_type.clone();
@@ -319,11 +321,13 @@ impl<'a> DynamicallyResolvedValue<'a> {
         fold_field: &'a FoldSpecificField,
         contexts: ContextIterator<'vertex, VertexT>,
     ) -> ContextOutcomeIterator<'vertex, VertexT, CandidateValue<FieldValue>> {
-        let iterator = compute_fold_specific_field_with_separate_value(
-            fold_field.fold_eid,
-            &fold_field.kind,
-            contexts,
-        );
+        let iterator: ContextOutcomeIterator<'vertex, VertexT, TaggedValue> =
+            compute_fold_specific_field_with_separate_value::<BoxedIterators, _>(
+                fold_field.fold_eid,
+                &fold_field.kind,
+                contexts.into(),
+            )
+            .into();
         let initial_candidate = self.initial_candidate;
 
         match &self.operation {

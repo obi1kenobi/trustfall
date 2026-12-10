@@ -1,7 +1,7 @@
 [package]
 name = "trustfall_filetests_macros"
 version = "0.2.0"
-license = "Apache-2.0"
+license.workspace = true
 description = "Macros powering the trustfall project's filetests implementation."
 repository = "https://github.com/obi1kenobi/trustfall"
 edition.workspace = true

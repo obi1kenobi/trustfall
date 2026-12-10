@@ -6,14 +6,13 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use git_url_parse::{GitUrl, types::provider::GenericProvider};
 use hn_api::{HnClient, types::Item};
 use octorust::types::{ContentFile, FullRepository};
 use tokio::runtime::Runtime;
 use trustfall::{
     FieldValue,
     provider::{
-        Adapter, AsVertex, ContextIterator, ContextOutcomeIterator, EdgeParameters,
+        AsVertex, ContextIterator, ContextOutcomeIterator, EdgeParameters, FallibleAdapter,
         ResolveEdgeInfo, ResolveInfo, VertexIterator, field_property, resolve_property_with,
     },
 };
@@ -24,6 +23,8 @@ use crate::{
     util::{Pager, get_owner_and_repo},
     vertex::{Repository, Vertex},
 };
+
+type Error = Box<dyn std::error::Error>;
 
 const USER_AGENT: &str = "demo-hytradboi (github.com/obi1kenobi/trustfall)";
 
@@ -78,28 +79,28 @@ impl DemoAdapter {
         Self
     }
 
-    fn front_page(&self) -> VertexIterator<'static, Vertex> {
+    fn front_page(&self) -> VertexIterator<'static, Result<Vertex, Error>> {
         self.top(Some(30))
     }
 
-    fn top(&self, max: Option<usize>) -> VertexIterator<'static, Vertex> {
+    fn top(&self, max: Option<usize>) -> VertexIterator<'static, Result<Vertex, Error>> {
         let iterator = get_hn_client()
             .get_top_stories()
             .unwrap()
             .into_iter()
             .take(max.unwrap_or(usize::MAX))
             .filter_map(|id| match get_hn_client().get_item(id) {
-                Ok(maybe_item) => maybe_item.map(|item| item.into()),
+                Ok(maybe_item) => maybe_item.map(|item| Ok(item.into())),
                 Err(e) => {
-                    eprintln!("Got an error while fetching item: {e}");
-                    None
+                    let message = format!("Got an error while fetching item: {e}");
+                    Some(Err(message.into()))
                 }
             });
 
         Box::new(iterator)
     }
 
-    fn latest_stories(&self, max: Option<usize>) -> VertexIterator<'static, Vertex> {
+    fn latest_stories(&self, max: Option<usize>) -> VertexIterator<'static, Result<Vertex, Error>> {
         // Unfortunately, the HN crate we're using doesn't support getting the new stories,
         // so we're doing it manually here.
         let story_ids: Vec<u32> =
@@ -113,36 +114,37 @@ impl DemoAdapter {
             .take(max.unwrap_or(usize::MAX))
             .map(move |id| get_hn_client().get_item(id))
             .filter_map(|res| match res {
-                Ok(maybe_item) => maybe_item.map(|item| item.into()),
+                Ok(maybe_item) => maybe_item.map(|item| Ok(item.into())),
                 Err(e) => {
-                    eprintln!("Got an error while fetching item: {e}");
-                    None
+                    let message = format!("Got an error while fetching item: {e}");
+                    Some(Err(message.into()))
                 }
             });
 
         Box::new(iterator)
     }
 
-    fn user(&self, username: &str) -> VertexIterator<'static, Vertex> {
+    fn user(&self, username: &str) -> VertexIterator<'static, Result<Vertex, Error>> {
         match get_hn_client().get_user(username) {
             Ok(Some(user)) => {
                 // Found a user by that name.
                 let vertex = Vertex::from(user);
-                Box::new(std::iter::once(vertex))
+                Box::new(std::iter::once(Ok(vertex)))
             }
             Ok(None) => {
                 // The request succeeded but did not find a user by that name.
                 Box::new(std::iter::empty())
             }
             Err(e) => {
-                eprintln!("Got an error while getting user profile for user {username}: {e}",);
-                Box::new(std::iter::empty())
+                let message =
+                    format!("Got an error while getting user profile for user {username}: {e}",);
+                Box::new(std::iter::once(Err(message.into())))
             }
         }
     }
 
-    fn most_downloaded_crates(&self) -> VertexIterator<'static, Vertex> {
-        Box::new(CratesPager::new(get_crates_client()).into_iter().map(|x| x.into()))
+    fn most_downloaded_crates(&self) -> VertexIterator<'static, Result<Vertex, Error>> {
+        Box::new(CratesPager::new(get_crates_client()).into_iter().map(|x| Ok(x.into())))
     }
 }
 
@@ -169,15 +171,17 @@ macro_rules! impl_item_property {
     };
 }
 
-impl<'a> Adapter<'a> for DemoAdapter {
+impl<'a> FallibleAdapter<'a> for DemoAdapter {
     type Vertex = Vertex;
+
+    type Error = Error;
 
     fn resolve_starting_vertices(
         &self,
         edge_name: &Arc<str>,
         parameters: &EdgeParameters,
         _resolve_info: &ResolveInfo,
-    ) -> VertexIterator<'a, Self::Vertex> {
+    ) -> VertexIterator<'a, Result<Self::Vertex, Self::Error>> {
         match edge_name.as_ref() {
             "HackerNewsFrontPage" => self.front_page(),
             "HackerNewsTop" => {
@@ -203,8 +207,9 @@ impl<'a> Adapter<'a> for DemoAdapter {
         type_name: &Arc<str>,
         property_name: &Arc<str>,
         _resolve_info: &ResolveInfo,
-    ) -> ContextOutcomeIterator<'a, V, FieldValue> {
-        match (type_name.as_ref(), property_name.as_ref()) {
+    ) -> ContextOutcomeIterator<'a, V, Result<FieldValue, Self::Error>> {
+        let property = (type_name.as_ref(), property_name.as_ref());
+        let values: ContextOutcomeIterator<'a, V, FieldValue> = match property {
             (_, "__typename") => Box::new(contexts.map(|ctx| {
                 let value = match ctx.active_vertex() {
                     Some(vertex) => vertex.typename().into(),
@@ -365,7 +370,9 @@ impl<'a> Adapter<'a> for DemoAdapter {
                 vertex.as_name_value_pair().expect("not a NameValuePair").0.clone().into()
             }),
             _ => unreachable!(),
-        }
+        };
+
+        Box::new(values.map(|(ctx, value)| (ctx, Ok(value))))
     }
 
     fn resolve_neighbors<V: AsVertex<Self::Vertex> + 'a>(
@@ -375,24 +382,24 @@ impl<'a> Adapter<'a> for DemoAdapter {
         edge_name: &Arc<str>,
         _parameters: &EdgeParameters,
         _resolve_info: &ResolveEdgeInfo,
-    ) -> ContextOutcomeIterator<'a, V, VertexIterator<'a, Self::Vertex>> {
+    ) -> ContextOutcomeIterator<'a, V, VertexIterator<'a, Result<Self::Vertex, Self::Error>>> {
         match (type_name.as_ref(), edge_name.as_ref()) {
             ("HackerNewsStory", "byUser") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let story = vertex.as_story().unwrap();
                         let author = story.by.as_str();
                         match get_hn_client().get_user(author) {
                             Ok(None) => Box::new(std::iter::empty()), // no known author
-                            Ok(Some(user)) => Box::new(std::iter::once(user.into())),
+                            Ok(Some(user)) => Box::new(std::iter::once(Ok(user.into()))),
                             Err(e) => {
-                                eprintln!(
+                                let message = format!(
                                     "API error while fetching story {} author \"{}\": {}",
                                     story.id, author, e
                                 );
-                                Box::new(std::iter::empty())
+                                Box::new(std::iter::once(Err(message.into())))
                             }
                         }
                     }
@@ -402,7 +409,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsStory", "comment") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let story = vertex.as_story().unwrap();
@@ -415,16 +422,16 @@ impl<'a> Adapter<'a> for DemoAdapter {
                                     Ok(None) => None,
                                     Ok(Some(item)) => {
                                         if let Item::Comment(comment) = item {
-                                            Some(comment.into())
+                                            Some(Ok(comment.into()))
                                         } else {
                                             unreachable!()
                                         }
                                     }
                                     Err(e) => {
-                                        eprintln!(
+                                        let message = format!(
                                             "API error while fetching story {story_id} comment {comment_id}: {e}",
                                         );
-                                        None
+                                        Some(Err(message.into()))
                                     }
                                 }
                             });
@@ -437,16 +444,12 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsStory", "link") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let story = vertex.as_story().unwrap();
                         Box::new(
-                            story
-                                .url
-                                .as_ref()
-                                .and_then(|url| resolve_url(url.as_str()))
-                                .into_iter(),
+                            story.url.as_ref().map(|url| resolve_url(url.as_str())).into_iter(),
                         )
                     }
                 };
@@ -455,16 +458,11 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsJob", "link") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let job = vertex.as_job().unwrap();
-                        Box::new(
-                            job.url
-                                .as_ref()
-                                .and_then(|url| resolve_url(url.as_str()))
-                                .into_iter(),
-                        )
+                        Box::new(job.url.as_ref().map(|url| resolve_url(url.as_str())).into_iter())
                     }
                 };
 
@@ -472,20 +470,20 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsComment", "byUser") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let comment = vertex.as_comment().unwrap();
                         let author = comment.by.as_str();
                         match get_hn_client().get_user(author) {
                             Ok(None) => Box::new(std::iter::empty()), // no known author
-                            Ok(Some(user)) => Box::new(std::iter::once(user.into())),
+                            Ok(Some(user)) => Box::new(std::iter::once(Ok(user.into()))),
                             Err(e) => {
-                                eprintln!(
+                                let message = format!(
                                     "API error while fetching comment {} author \"{}\": {}",
                                     comment.id, author, e
                                 );
-                                Box::new(std::iter::empty())
+                                Box::new(std::iter::once(Err(message.into())))
                             }
                         }
                     }
@@ -495,7 +493,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsComment", "parent") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let comment = vertex.as_comment().unwrap();
@@ -504,12 +502,12 @@ impl<'a> Adapter<'a> for DemoAdapter {
 
                         match get_hn_client().get_item(parent_id) {
                             Ok(None) => Box::new(std::iter::empty()),
-                            Ok(Some(item)) => Box::new(std::iter::once(item.into())),
+                            Ok(Some(item)) => Box::new(std::iter::once(Ok(item.into()))),
                             Err(e) => {
-                                eprintln!(
+                                let message = format!(
                                     "API error while fetching comment {comment_id} parent {parent_id}: {e}",
                                 );
-                                Box::new(std::iter::empty())
+                                Box::new(std::iter::once(Err(message.into())))
                             }
                         }
                     }
@@ -519,7 +517,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsComment", "topmostAncestor") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let comment = vertex.as_comment().unwrap();
@@ -529,8 +527,10 @@ impl<'a> Adapter<'a> for DemoAdapter {
                             match get_hn_client().get_item(parent_id) {
                                 Ok(None) => break Box::new(std::iter::empty()),
                                 Ok(Some(item)) => match item {
-                                    Item::Story(s) => break Box::new(std::iter::once(s.into())),
-                                    Item::Job(j) => break Box::new(std::iter::once(j.into())),
+                                    Item::Story(s) => {
+                                        break Box::new(std::iter::once(Ok(s.into())));
+                                    }
+                                    Item::Job(j) => break Box::new(std::iter::once(Ok(j.into()))),
                                     Item::Comment(c) => {
                                         comment_id = c.id;
                                         parent_id = c.parent;
@@ -542,10 +542,10 @@ impl<'a> Adapter<'a> for DemoAdapter {
                                     }
                                 },
                                 Err(e) => {
-                                    eprintln!(
+                                    let message = format!(
                                         "API error while fetching comment {comment_id} parent {parent_id}: {e}",
                                     );
-                                    break Box::new(std::iter::empty());
+                                    break Box::new(std::iter::once(Err(message.into())));
                                 }
                             }
                         }
@@ -556,7 +556,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsComment", "reply") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let comment = vertex.as_comment().unwrap();
@@ -568,16 +568,16 @@ impl<'a> Adapter<'a> for DemoAdapter {
                                 Ok(None) => None,
                                 Ok(Some(item)) => {
                                     if let Item::Comment(c) = item {
-                                        Some(c.into())
+                                        Some(Ok(c.into()))
                                     } else {
                                         unreachable!()
                                     }
                                 }
                                 Err(e) => {
-                                    eprintln!(
+                                    let message = format!(
                                         "API error while fetching comment {comment_id} reply {reply_id}: {e}",
                                     );
-                                    None
+                                    Some(Err(message.into()))
                                 }
                             }
                         }))
@@ -588,7 +588,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("HackerNewsUser", "submitted") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let user = vertex.as_user().unwrap();
@@ -597,12 +597,12 @@ impl<'a> Adapter<'a> for DemoAdapter {
                         Box::new(submitted_ids.into_iter().filter_map(move |submission_id| {
                             match get_hn_client().get_item(submission_id) {
                                 Ok(None) => None,
-                                Ok(Some(item)) => Some(item.into()),
+                                Ok(Some(item)) => Some(Ok(item.into())),
                                 Err(e) => {
-                                    eprintln!(
+                                    let message = format!(
                                         "API error while fetching submitted item {submission_id}: {e}",
                                     );
-                                    None
+                                    Some(Err(message.into()))
                                 }
                             }
                         }))
@@ -613,7 +613,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("Crate", "repository") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let cr = vertex.as_crate().unwrap();
@@ -621,7 +621,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
                             None => Box::new(std::iter::empty()),
                             Some(repo) => {
                                 let vertex = resolve_url(repo.as_str());
-                                Box::new(vertex.into_iter())
+                                Box::new(std::iter::once(vertex))
                             }
                         }
                     }
@@ -631,12 +631,12 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("GitHubRepository", "workflows") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => Box::new(
                         WorkflowsPager::new(get_github_client().clone(), vertex, get_runtime())
                             .into_iter()
-                            .map(|x| x.into()),
+                            .map(|x| Ok(x.into())),
                     ),
                 };
 
@@ -644,7 +644,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("GitHubWorkflow", "jobs") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
                     Some(vertex) => {
                         let workflow = vertex.as_github_workflow().unwrap();
@@ -652,10 +652,10 @@ impl<'a> Adapter<'a> for DemoAdapter {
                         let repo = workflow.repo.as_ref();
                         let workflow_content = get_repo_file_content(repo, path);
                         match workflow_content {
-                            None => Box::new(std::iter::empty()),
-                            Some(content) => {
+                            Err(e) => Box::new(std::iter::once(Err(e))),
+                            Ok(content) => {
                                 let content = Rc::new(content);
-                                get_jobs_in_workflow_file(content)
+                                Box::new(get_jobs_in_workflow_file(content).map(Ok))
                             }
                         }
                     }
@@ -665,9 +665,9 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("GitHubActionsJob", "step") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
-                    Some(Vertex::GitHubActionsJob(job)) => get_steps_in_job(job),
+                    Some(Vertex::GitHubActionsJob(job)) => Box::new(get_steps_in_job(job).map(Ok)),
                     _ => unreachable!(),
                 };
 
@@ -675,9 +675,11 @@ impl<'a> Adapter<'a> for DemoAdapter {
             })),
             ("GitHubActionsRunStep", "env") => Box::new(contexts.map(|ctx| {
                 let vertex = ctx.active_vertex().cloned();
-                let neighbors: VertexIterator<'a, Self::Vertex> = match vertex {
+                let neighbors: VertexIterator<'a, Result<Self::Vertex, Error>> = match vertex {
                     None => Box::new(std::iter::empty()),
-                    Some(Vertex::GitHubActionsRunStep(s)) => get_env_for_run_step(s),
+                    Some(Vertex::GitHubActionsRunStep(s)) => {
+                        Box::new(get_env_for_run_step(s).map(Ok))
+                    }
                     _ => unreachable!(),
                 };
 
@@ -693,7 +695,7 @@ impl<'a> Adapter<'a> for DemoAdapter {
         type_name: &Arc<str>,
         coerce_to_type: &Arc<str>,
         _resolve_info: &ResolveInfo,
-    ) -> ContextOutcomeIterator<'a, V, bool> {
+    ) -> ContextOutcomeIterator<'a, V, Result<bool, Self::Error>> {
         let type_name = type_name.clone();
         let coerce_to_type = coerce_to_type.clone();
         let iterator = contexts.map(move |ctx| {
@@ -725,48 +727,45 @@ impl<'a> Adapter<'a> for DemoAdapter {
             (ctx, can_coerce)
         });
 
-        Box::new(iterator)
+        Box::new(iterator.map(|(ctx, can_coerce)| (ctx, Ok(can_coerce))))
     }
 }
 
-fn resolve_url(url: &str) -> Option<Vertex> {
-    // HACK: Avoiding this bug https://github.com/tjtelan/git-url-parse-rs/issues/22
-    if !url.contains("github.com") && !url.contains("gitlab.com") {
-        return Some(Vertex::Webpage(Rc::from(url)));
-    }
+fn resolve_url(url: &str) -> Result<Vertex, Error> {
+    let webpage = || Ok(Vertex::Webpage(Rc::from(url)));
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return webpage();
+    };
 
-    let maybe_git_url = GitUrl::parse(url);
-    match maybe_git_url {
-        Ok(git_url) => {
-            let provider = match git_url.provider_info::<GenericProvider>() {
-                Ok(provider) => provider,
-                Err(_) => return Some(Vertex::Webpage(Rc::from(url))),
-            };
-            let path = git_url.path().trim_matches('/');
-            let path = path.strip_suffix(".git").unwrap_or(path);
+    let path = parsed.path().trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let Some((owner, repo)) = path
+        .split_once('/')
+        .filter(|(owner, repo)| !owner.is_empty() && !repo.is_empty() && !repo.contains('/'))
+    else {
+        // The link points *within* the repo rather than *at* the repo.
+        // This is just a regular link to a webpage.
+        return webpage();
+    };
 
-            if provider.fullname() != path {
-                // The link points *within* the repo rather than *at* the repo.
-                // This is just a regular link to a webpage.
-                Some(Vertex::Webpage(Rc::from(url)))
-            } else if matches!(git_url.host(), Some("github.com")) {
-                let future = get_repos_client().get(provider.owner(), provider.repo());
-                match get_runtime().block_on(future) {
-                    Ok(repo) => Some(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
-                    Err(e) => {
-                        eprintln!("Error getting repository information for url {url}: {e}",);
-                        None
-                    }
+    match parsed.host_str() {
+        Some("github.com") => {
+            let future = get_repos_client().get(owner, repo);
+            match get_runtime().block_on(future) {
+                Ok(repo) => Ok(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
+                Err(e) => {
+                    let message =
+                        format!("Error getting repository information for url {url}: {e}",);
+                    Err(message.into())
                 }
-            } else {
-                Some(Vertex::Repository(Rc::from(url)))
             }
         }
-        Err(..) => Some(Vertex::Webpage(Rc::from(url))),
+        Some("gitlab.com") => Ok(Vertex::Repository(Rc::from(url))),
+        _ => webpage(),
     }
 }
 
-fn get_repo_file_content(repo: &FullRepository, path: &str) -> Option<ContentFile> {
+fn get_repo_file_content(repo: &FullRepository, path: &str) -> Result<ContentFile, Error> {
     let (owner, repo_name) = get_owner_and_repo(repo);
     let main_branch = repo.default_branch.as_ref();
 
@@ -776,12 +775,12 @@ fn get_repo_file_content(repo: &FullRepository, path: &str) -> Option<ContentFil
         path,
         main_branch,
     )) {
-        Ok(content) => Some(content.body),
+        Ok(content) => Ok(content.body),
         Err(e) => {
-            eprintln!(
+            let message = format!(
                 "Error getting repo {owner}/{repo_name} branch {main_branch} file {path}: {e}",
             );
-            None
+            Err(message.into())
         }
     }
 }
