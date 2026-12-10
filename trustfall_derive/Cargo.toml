@@ -1,7 +1,7 @@
 [package]
 name = "trustfall_derive"
 version = "0.3.1"
-license = "Apache-2.0"
+license.workspace = true
 description = "Derive macros for the trustfall query engine."
 repository = "https://github.com/obi1kenobi/trustfall"
 readme = "../README.md"

@@ -11,9 +11,7 @@ async-graphql-parser = { workspace = true }
 async-graphql-value = { workspace = true }
 base64 = "0.23.1"
 consecrates = "0.1.1"
-csv = "1.4.0"
 futures-executor = "0.3.34"
-git-url-parse = "0.6.0"
 hn_api = "0.1.0"
 itertools = { workspace = true }
 maplit = { workspace = true }
