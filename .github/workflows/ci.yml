@@ -124,6 +124,10 @@ jobs:
         run: uv run pytest
 
       - name: maturin build and test
+        # The wheel is built from the sdist, whose workspace leaves out the crates that use some
+        # workspace dependencies. Cargo warns that those are unused; the lint job checks the rest.
+        env:
+          CARGO_BUILD_WARNINGS: warn
         run: uv build
 
       - name: mypy

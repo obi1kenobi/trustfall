@@ -14,9 +14,11 @@ use crate::{
 };
 
 use super::{
-    Adapter, AsVertex, ContextIterator, ContextOutcomeIterator, DataContext, InterpretedQuery,
-    ResolveEdgeInfo, ResolveInfo, TaggedValue, ValueOrVec, VertexIterator,
-    error::QueryArgumentsError, filtering::apply_filter,
+    Adapter, AsVertex, DataContext, InterpretedQuery, ResolveEdgeInfo, ResolveInfo, TaggedValue,
+    ValueOrVec,
+    erasure::{ContextOutcomes, Contexts, Erased, ErasedAdapter, Erasure},
+    error::QueryArgumentsError,
+    filtering::apply_filter,
 };
 
 #[derive(Debug, Clone)]
@@ -31,6 +33,16 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     arguments: Arc<BTreeMap<Arc<str>, FieldValue>>,
 ) -> Result<Box<dyn Iterator<Item = BTreeMap<Arc<str>, FieldValue>> + 'query>, QueryArgumentsError>
 {
+    Ok(interpret_ir_erased(adapter, indexed_query, arguments)?.into())
+}
+
+#[allow(clippy::type_complexity)]
+fn interpret_ir_erased<'query, AdapterT: ErasedAdapter<'query> + 'query>(
+    adapter: Arc<AdapterT>,
+    indexed_query: Arc<IndexedQuery>,
+    arguments: Arc<BTreeMap<Arc<str>, FieldValue>>,
+) -> Result<Erased<'query, AdapterT::Erasure, BTreeMap<Arc<str>, FieldValue>>, QueryArgumentsError>
+{
     let query = InterpretedQuery::from_query_and_arguments(indexed_query, arguments)?;
     let root_vid = query.indexed_query.ir_query.root_component.root;
 
@@ -42,11 +54,9 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
 
     let resolve_info = ResolveInfo::new(query.clone(), root_vid, false);
 
-    let mut iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
-        adapter
-            .resolve_starting_vertices(root_edge, root_edge_parameters, &resolve_info)
-            .map(|x| DataContext::new(Some(x))),
-    );
+    let mut iterator: Contexts<'query, AdapterT> = adapter
+        .resolve_starting_vertices(root_edge, root_edge_parameters, &resolve_info)
+        .map(|x| DataContext::new(Some(x)));
     carrier.query = Some(resolve_info.into_inner());
 
     let component = &ir_query.root_component;
@@ -55,12 +65,12 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     Ok(construct_outputs(adapter.as_ref(), &mut carrier, iterator))
 }
 
-fn coerce_if_needed<'query, AdapterT: Adapter<'query>>(
+fn coerce_if_needed<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     vertex: &IRVertex,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     match vertex.coerced_from_type.as_ref() {
         None => iterator,
         Some(coerced_from) => {
@@ -69,20 +79,20 @@ fn coerce_if_needed<'query, AdapterT: Adapter<'query>>(
     }
 }
 
-fn perform_coercion<'query, AdapterT: Adapter<'query>>(
+fn perform_coercion<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     vertex: &IRVertex,
     coerced_from: &Arc<str>,
     coerce_to: &Arc<str>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let query = carrier.query.take().expect("query was not returned");
     let resolve_info = ResolveInfo::new(query, vertex.vid, false);
     let coercion_iter = adapter.resolve_coercion(iterator, coerced_from, coerce_to, &resolve_info);
     carrier.query = Some(resolve_info.into_inner());
 
-    Box::new(coercion_iter.filter_map(|(ctx, can_coerce)| {
+    coercion_iter.filter_map(|(ctx, can_coerce)| {
         // We preserve (do not discard) the vertex if one of three things is true:
         // - the coercion is valid, i.e. the vertex is of the requested type, or
         // - we don't have a vertex to coerce, because the coercion is happening
@@ -91,15 +101,15 @@ fn perform_coercion<'query, AdapterT: Adapter<'query>>(
         // In the latter case, all outputs inside the `@optional` block will be `null`
         // since the data is not present. The coercion result is irrelevant.
         if can_coerce || ctx.active_vertex.is_none() { Some(ctx) } else { None }
-    }))
+    })
 }
 
-fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
+fn compute_component<'query, AdapterT: ErasedAdapter<'query> + 'query>(
     adapter: Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
-    mut iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    mut iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let component_root_vid = component.root;
     let root_vertex = &component.vertices[&component_root_vid];
 
@@ -116,10 +126,10 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
         );
     }
 
-    iterator = Box::new(iterator.map(move |mut context| {
+    iterator = iterator.map(move |mut context| {
         context.record_vertex(component_root_vid);
         context
-    }));
+    });
 
     let mut visited_vids: BTreeSet<Vid> = btreeset! {component_root_vid};
 
@@ -179,11 +189,11 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     iterator
 }
 
-fn construct_outputs<'query, AdapterT: Adapter<'query>>(
+fn construct_outputs<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> Box<dyn Iterator<Item = BTreeMap<Arc<str>, FieldValue>> + 'query> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Erased<'query, AdapterT::Erasure, BTreeMap<Arc<str>, FieldValue>> {
     let mut query = carrier.query.take().expect("query was not returned");
 
     let root_component = query.indexed_query.ir_query.root_component.clone();
@@ -197,10 +207,10 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
         let context_field = &root_component.outputs[output_name];
         let vertex_id = context_field.vertex_id;
 
-        let moved_iterator = Box::new(output_iterator.map(move |context| {
+        let moved_iterator = output_iterator.map(move |context| {
             let new_vertex = context.vertices[&vertex_id].clone();
             context.move_to_vertex(new_vertex)
-        }));
+        });
 
         let resolve_info = ResolveInfo::new(query, vertex_id, true);
 
@@ -213,15 +223,15 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
         );
         query = resolve_info.into_inner();
 
-        output_iterator = Box::new(field_data_iterator.map(|(mut context, value)| {
+        output_iterator = field_data_iterator.map(|(mut context, value)| {
             context.values.push(value);
             context
-        }));
+        });
     }
     let expected_output_names: BTreeSet<_> = query.indexed_query.outputs.keys().cloned().collect();
     carrier.query = Some(query);
 
-    Box::new(output_iterator.map(move |mut context| {
+    output_iterator.map(move |mut context| {
         assert!(
             context.values.len() == output_names.len(),
             "expected {output_names:?} but got {:?}",
@@ -239,7 +249,7 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
         debug_assert_eq!(expected_output_names, output.keys().cloned().collect());
 
         output
-    }))
+    })
 }
 
 /// Extracts numeric [`FieldValue`] into a `usize`, clamping negative numbers to 0.
@@ -360,7 +370,7 @@ fn get_min_fold_count_limit(carrier: &mut QueryCarrier, fold: &IRFold) -> Option
 }
 
 fn collect_fold_elements<'query, Vertex: Clone + Debug + 'query>(
-    mut iterator: ContextIterator<'query, Vertex>,
+    mut iterator: impl Iterator<Item = DataContext<Vertex>> + 'query,
     max_fold_count_limit: &Option<usize>,
     min_fold_count_limit: &Option<usize>,
 ) -> Option<Vec<DataContext<Vertex>>> {
@@ -422,21 +432,21 @@ fn fold_has_outputs(fold: &IRFold) -> bool {
 }
 
 #[allow(unused_variables)]
-fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
+fn compute_fold<'query, AdapterT: ErasedAdapter<'query> + 'query>(
     adapter: Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     expanding_from: &IRVertex,
     parent_component: &IRQueryComponent,
     fold: Arc<IRFold>,
-    mut iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    mut iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     // Get any imported tag values needed inside the fold component or one of its subcomponents.
     for imported_field in fold.imported_tags.iter() {
         match &imported_field {
             FieldRef::ContextField(field) => {
                 let vertex_id = field.vertex_id;
-                let activated_vertex_iterator: ContextIterator<'query, AdapterT::Vertex> =
-                    Box::new(iterator.map(move |x| x.activate_vertex(&vertex_id)));
+                let activated_vertex_iterator: Contexts<'query, AdapterT> =
+                    iterator.map(move |x| x.activate_vertex(&vertex_id));
 
                 let field_vertex = &parent_component.vertices[&field.vertex_id];
                 let type_name = &field_vertex.type_name;
@@ -453,7 +463,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                 carrier.query = Some(resolve_info.into_inner());
 
                 let cloned_field = imported_field.clone();
-                iterator = Box::new(context_and_value_iterator.map(move |(mut context, value)| {
+                iterator = context_and_value_iterator.map(move |(mut context, value)| {
                     // Check whether the tagged value is coming from an `@optional` scope
                     // that did not exist, in order to satisfy its filtering semantics.
                     let tag_value = if context.vertices[&vertex_id].is_some() {
@@ -463,30 +473,28 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                     };
                     context.imported_tags.insert(cloned_field.clone(), tag_value);
                     context
-                }));
+                });
             }
             FieldRef::FoldSpecificField(fold_specific_field) => {
                 let cloned_field = imported_field.clone();
                 let fold_eid = fold_specific_field.fold_eid;
-                iterator = Box::new(
-                    compute_fold_specific_field_with_separate_value(
-                        fold_specific_field.fold_eid,
-                        &fold_specific_field.kind,
-                        iterator,
-                    )
-                    .map(move |(mut ctx, tagged_value)| {
-                        ctx.imported_tags.insert(cloned_field.clone(), tagged_value);
-                        ctx
-                    }),
-                );
+                iterator = compute_fold_specific_field_with_separate_value(
+                    fold_specific_field.fold_eid,
+                    &fold_specific_field.kind,
+                    iterator,
+                )
+                .map(move |(mut ctx, tagged_value)| {
+                    ctx.imported_tags.insert(cloned_field.clone(), tagged_value);
+                    ctx
+                });
             }
         }
     }
 
     // Get the initial vertices inside the folded scope.
     let expanding_from_vid = expanding_from.vid;
-    let activated_vertex_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(iterator.map(move |x| x.activate_vertex(&expanding_from_vid)));
+    let activated_vertex_iterator: Contexts<'query, AdapterT> =
+        iterator.map(move |x| x.activate_vertex(&expanding_from_vid));
     let type_name = &expanding_from.type_name;
 
     let query = carrier.query.take().expect("query was not returned");
@@ -570,11 +578,11 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     let folded_iterator = edge_iterator.filter_map(move |(mut context, neighbors)| {
         let imported_tags = context.imported_tags.clone();
 
-        let neighbor_contexts = Box::new(neighbors.map(move |x| {
+        let neighbor_contexts = Erased(neighbors).map(move |x| {
             let mut ctx = DataContext::new(Some(x));
             ctx.imported_tags = imported_tags.clone();
             ctx
-        }));
+        });
 
         let computed_iterator = compute_component(
             cloned_adapter.clone(),
@@ -605,8 +613,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     });
 
     // Apply post-fold filters.
-    let mut post_filtered_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(folded_iterator);
+    let mut post_filtered_iterator: Contexts<'query, AdapterT> = folded_iterator;
     for post_fold_filter in fold.post_filters.iter() {
         post_filtered_iterator = apply_fold_specific_filter(
             adapter.as_ref(),
@@ -626,7 +633,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     let cloned_adapter = adapter.clone();
     let mut cloned_carrier = carrier.clone();
     let fold_component = fold.component.clone();
-    let final_iterator = post_filtered_iterator.map(move |mut ctx| {
+    post_filtered_iterator.map(move |mut ctx| {
         let fold_elements = &ctx.folded_contexts[&fold_eid];
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
@@ -679,7 +686,7 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             }
         } else {
             // Iterate through the elements of the fold and get the values we need.
-            let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
+            let mut output_iterator: Contexts<'query, AdapterT> = Erased::new(
                 fold_elements.as_ref().expect("fold did not contain elements").clone().into_iter(),
             );
             for output_name in output_names.iter() {
@@ -688,10 +695,10 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
                 // - it already knows that the context field is guaranteed to exist
                 let context_field = &fold.component.outputs[output_name.as_ref()];
                 let vertex_id = context_field.vertex_id;
-                let moved_iterator = Box::new(output_iterator.map(move |context| {
+                let moved_iterator = output_iterator.map(move |context| {
                     let new_vertex = context.vertices[&vertex_id].clone();
                     context.move_to_vertex(new_vertex)
-                }));
+                });
 
                 let query = cloned_carrier.query.take().expect("query was not returned");
                 let resolve_info = ResolveInfo::new(query, vertex_id, true);
@@ -703,10 +710,10 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
                 );
                 cloned_carrier.query = Some(resolve_info.into_inner());
 
-                output_iterator = Box::new(field_data_iterator.map(|(mut context, value)| {
+                output_iterator = field_data_iterator.map(|(mut context, value)| {
                     context.values.push(value);
                     context
-                }));
+                });
             }
 
             for mut folded_context in output_iterator {
@@ -746,19 +753,17 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
         assert_eq!(ctx.folded_values.len(), prior_folded_values_count + new_folded_values_count);
 
         ctx
-    });
-
-    Box::new(final_iterator)
+    })
 }
 
-fn apply_local_field_filter<'query, AdapterT: Adapter<'query>>(
+fn apply_local_field_filter<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     current_vid: Vid,
     filter: &Operation<LocalField, Argument>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let local_field = filter.left();
     let field_iterator =
         compute_local_field(adapter, carrier, component, current_vid, local_field, iterator);
@@ -773,17 +778,17 @@ fn apply_local_field_filter<'query, AdapterT: Adapter<'query>>(
     )
 }
 
-fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
+fn apply_fold_specific_filter<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     fold: &IRFold,
     current_vid: Vid,
     filter: &Operation<FoldSpecificFieldKind, Argument>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let fold_specific_field = filter.left();
-    let field_iterator = Box::new(
+    let field_iterator =
         compute_fold_specific_field_with_separate_value(fold.eid, fold_specific_field, iterator)
             .map(|(mut ctx, tagged_value)| {
                 let value = match tagged_value {
@@ -797,8 +802,7 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
                 };
                 ctx.values.push(value);
                 ctx
-            }),
-    );
+            });
 
     apply_filter(
         adapter,
@@ -812,15 +816,15 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
 
 pub(super) fn compute_context_field_with_separate_value<
     'query,
-    AdapterT: Adapter<'query>,
+    AdapterT: ErasedAdapter<'query>,
     V: AsVertex<AdapterT::Vertex> + 'query,
 >(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     context_field: &ContextField,
-    iterator: Box<dyn Iterator<Item = DataContext<V>> + 'query>,
-) -> Box<dyn Iterator<Item = (DataContext<V>, TaggedValue)> + 'query> {
+    iterator: Contexts<'query, AdapterT, V>,
+) -> ContextOutcomes<'query, AdapterT, TaggedValue, V> {
     let vertex_id = context_field.vertex_id;
 
     if let Some(vertex) = component.vertices.get(&vertex_id) {
@@ -836,12 +840,7 @@ pub(super) fn compute_context_field_with_separate_value<
         let resolve_info = ResolveInfo::new(query, vertex_id, true);
 
         let context_and_value_iterator = adapter
-            .resolve_property(
-                Box::new(moved_iterator),
-                type_name,
-                &context_field.field_name,
-                &resolve_info,
-            )
+            .resolve_property(moved_iterator, type_name, &context_field.field_name, &resolve_info)
             .map(move |(mut context, value)| {
                 let tagged_value = if context.vertices[&vertex_id].is_some() {
                     TaggedValue::Some(value)
@@ -857,28 +856,29 @@ pub(super) fn compute_context_field_with_separate_value<
             });
         carrier.query = Some(resolve_info.into_inner());
 
-        Box::new(context_and_value_iterator)
+        context_and_value_iterator
     } else {
         // This context field represents an imported tag value from an outer component.
         // Grab its value from the context itself.
         let field_ref = FieldRef::ContextField(context_field.clone());
-        Box::new(iterator.map(move |context| {
+        iterator.map(move |context| {
             let value = context.imported_tags[&field_ref].clone();
             (context, value)
-        }))
+        })
     }
 }
 
 pub(super) fn compute_fold_specific_field_with_separate_value<
     'query,
+    E: Erasure,
     Vertex: Clone + Debug + 'query,
 >(
     fold_eid: Eid,
     fold_specific_field: &FoldSpecificFieldKind,
-    iterator: ContextIterator<'query, Vertex>,
-) -> ContextOutcomeIterator<'query, Vertex, TaggedValue> {
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Erased<'query, E, (DataContext<Vertex>, TaggedValue)> {
     match fold_specific_field {
-        FoldSpecificFieldKind::Count => Box::new(iterator.map(move |ctx| {
+        FoldSpecificFieldKind::Count => iterator.map(move |ctx| {
             // TODO: Ensure output type inference handles this correctly too...
             let folded_contexts = ctx.folded_contexts[&fold_eid].as_ref();
             let value = match folded_contexts {
@@ -886,18 +886,18 @@ pub(super) fn compute_fold_specific_field_with_separate_value<
                 Some(v) => TaggedValue::Some(FieldValue::Uint64(v.len() as u64)),
             };
             (ctx, value)
-        })),
+        }),
     }
 }
 
-pub(super) fn compute_local_field_with_separate_value<'query, AdapterT: Adapter<'query>>(
+pub(super) fn compute_local_field_with_separate_value<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     current_vid: Vid,
     local_field: &LocalField,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextOutcomeIterator<'query, AdapterT::Vertex, FieldValue> {
+    iterator: Contexts<'query, AdapterT>,
+) -> ContextOutcomes<'query, AdapterT, FieldValue> {
     let type_name = &component.vertices[&current_vid].type_name;
     let query = carrier.query.take().expect("query was not returned");
     let resolve_info = ResolveInfo::new(query, current_vid, true);
@@ -909,14 +909,14 @@ pub(super) fn compute_local_field_with_separate_value<'query, AdapterT: Adapter<
     context_and_value_iterator
 }
 
-fn compute_local_field<'query, AdapterT: Adapter<'query>>(
+fn compute_local_field<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     current_vid: Vid,
     local_field: &LocalField,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let context_and_value_iterator = compute_local_field_with_separate_value(
         adapter,
         carrier,
@@ -926,27 +926,27 @@ fn compute_local_field<'query, AdapterT: Adapter<'query>>(
         iterator,
     );
 
-    Box::new(context_and_value_iterator.map(|(mut context, value)| {
+    context_and_value_iterator.map(|(mut context, value)| {
         context.values.push(value);
         context
-    }))
+    })
 }
 
-struct EdgeExpander<'query, Vertex: Clone + Debug + 'query> {
+struct EdgeExpander<'query, E: Erasure, Vertex: Clone + Debug + 'query> {
     context: DataContext<Vertex>,
-    neighbors: VertexIterator<'query, Vertex>,
+    neighbors: E::Stage<'query, Vertex>,
     is_optional_edge: bool,
     has_neighbors: bool,
     neighbors_ended: bool,
     ended: bool,
 }
 
-impl<'query, Vertex: Clone + Debug + 'query> EdgeExpander<'query, Vertex> {
+impl<'query, E: Erasure, Vertex: Clone + Debug + 'query> EdgeExpander<'query, E, Vertex> {
     pub fn new(
         context: DataContext<Vertex>,
-        neighbors: VertexIterator<'query, Vertex>,
+        neighbors: E::Stage<'query, Vertex>,
         is_optional_edge: bool,
-    ) -> EdgeExpander<'query, Vertex> {
+    ) -> EdgeExpander<'query, E, Vertex> {
         EdgeExpander {
             context,
             neighbors,
@@ -958,7 +958,9 @@ impl<'query, Vertex: Clone + Debug + 'query> EdgeExpander<'query, Vertex> {
     }
 }
 
-impl<'query, Vertex: Clone + Debug + 'query> Iterator for EdgeExpander<'query, Vertex> {
+impl<'query, E: Erasure, Vertex: Clone + Debug + 'query> Iterator
+    for EdgeExpander<'query, E, Vertex>
+{
     type Item = DataContext<Vertex>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -1000,15 +1002,15 @@ impl<'query, Vertex: Clone + Debug + 'query> Iterator for EdgeExpander<'query, V
     }
 }
 
-fn expand_edge<'query, AdapterT: Adapter<'query> + 'query>(
+fn expand_edge<'query, AdapterT: ErasedAdapter<'query> + 'query>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     expanding_from_vid: Vid,
     expanding_to_vid: Vid,
     edge: &IREdge,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let expanded_iterator = if let Some(recursive) = &edge.recursive {
         expand_recursive_edge(
             adapter,
@@ -1047,7 +1049,7 @@ fn expand_edge<'query, AdapterT: Adapter<'query> + 'query>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn expand_non_recursive_edge<'query, AdapterT: Adapter<'query>>(
+fn expand_non_recursive_edge<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     _component: &IRQueryComponent,
@@ -1057,11 +1059,11 @@ fn expand_non_recursive_edge<'query, AdapterT: Adapter<'query>>(
     edge_name: &Arc<str>,
     edge_parameters: &EdgeParameters,
     is_optional: bool,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let expanding_from_vid = expanding_from.vid;
-    let expanding_vertex_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(iterator.map(move |x| x.activate_vertex(&expanding_from_vid)));
+    let expanding_vertex_iterator: Contexts<'query, AdapterT> =
+        iterator.map(move |x| x.activate_vertex(&expanding_from_vid));
 
     let type_name = &expanding_from.type_name;
     let query = carrier.query.take().expect("query was not returned");
@@ -1076,36 +1078,36 @@ fn expand_non_recursive_edge<'query, AdapterT: Adapter<'query>>(
     );
     carrier.query = Some(resolve_info.into_inner());
 
-    Box::new(edge_iterator.flat_map(move |(context, neighbor_iterator)| {
-        EdgeExpander::new(context, neighbor_iterator, is_optional)
-    }))
+    edge_iterator.flat_map(move |(context, neighbor_iterator)| {
+        EdgeExpander::<AdapterT::Erasure, _>::new(context, neighbor_iterator, is_optional)
+    })
 }
 
 /// Apply all the operations needed at entry into a new vertex:
 /// - coerce the type, if needed
 /// - apply all local filters
 /// - record the vertex at this Vid in the context
-fn perform_entry_into_new_vertex<'query, AdapterT: Adapter<'query>>(
+fn perform_entry_into_new_vertex<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     vertex: &IRVertex,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let vertex_id = vertex.vid;
     let mut iterator = coerce_if_needed(adapter, carrier, vertex, iterator);
     for filter_expr in vertex.filters.iter() {
         iterator =
             apply_local_field_filter(adapter, carrier, component, vertex_id, filter_expr, iterator);
     }
-    Box::new(iterator.map(move |mut x| {
+    iterator.map(move |mut x| {
         x.record_vertex(vertex_id);
         x
-    }))
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
-fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
+fn expand_recursive_edge<'query, AdapterT: ErasedAdapter<'query> + 'query>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
@@ -1115,18 +1117,17 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
     edge_name: &Arc<str>,
     edge_parameters: &EdgeParameters,
     recursive: &Recursive,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let expanding_from_vid = expanding_from.vid;
-    let mut recursion_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(iterator.map(move |mut context| {
-            if context.active_vertex.is_none() {
-                // Mark that this vertex starts off with a None active_vertex value,
-                // so the later unsuspend() call should restore it to such a state later.
-                context.suspended_vertices.push(None);
-            }
-            context.activate_vertex(&expanding_from_vid)
-        }));
+    let mut recursion_iterator: Contexts<'query, AdapterT> = iterator.map(move |mut context| {
+        if context.active_vertex.is_none() {
+            // Mark that this vertex starts off with a None active_vertex value,
+            // so the later unsuspend() call should restore it to such a state later.
+            context.suspended_vertices.push(None);
+        }
+        context.activate_vertex(&expanding_from_vid)
+    });
 
     let max_depth = usize::from(recursive.depth);
     recursion_iterator = perform_one_recursive_edge_expansion(
@@ -1162,12 +1163,8 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
             // This coercion is unusual since it doesn't discard elements that can't be coerced.
             // This is because we still want to produce those elements, and we simply want to
             // not continue recursing deeper through them since they don't have the edge we need.
-            recursion_iterator =
-                Box::new(coercion_iter.map(
-                    |(ctx, can_coerce)| {
-                        if can_coerce { ctx } else { ctx.ensure_suspended() }
-                    },
-                ));
+            recursion_iterator = coercion_iter
+                .map(|(ctx, can_coerce)| if can_coerce { ctx } else { ctx.ensure_suspended() });
         }
 
         recursion_iterator = perform_one_recursive_edge_expansion(
@@ -1188,7 +1185,7 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn perform_one_recursive_edge_expansion<'query, AdapterT: Adapter<'query>>(
+fn perform_one_recursive_edge_expansion<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     _component: &IRQueryComponent,
@@ -1198,8 +1195,8 @@ fn perform_one_recursive_edge_expansion<'query, AdapterT: Adapter<'query>>(
     edge_id: Eid,
     edge_name: &Arc<str>,
     edge_parameters: &EdgeParameters,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     let query = carrier.query.take().expect("query was not returned");
     let resolve_info = ResolveEdgeInfo::new(query, expanding_from.vid, expanding_to.vid, edge_id);
 
@@ -1212,27 +1209,27 @@ fn perform_one_recursive_edge_expansion<'query, AdapterT: Adapter<'query>>(
     );
     carrier.query = Some(resolve_info.into_inner());
 
-    let result_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(edge_iterator.flat_map(move |(context, neighbor_iterator)| {
-            RecursiveEdgeExpander::new(context, neighbor_iterator)
-        }));
+    let result_iterator: Contexts<'query, AdapterT> =
+        edge_iterator.flat_map(move |(context, neighbor_iterator)| {
+            RecursiveEdgeExpander::<AdapterT::Erasure, _>::new(context, neighbor_iterator)
+        });
 
     result_iterator
 }
 
-struct RecursiveEdgeExpander<'query, Vertex: Clone + Debug + 'query> {
+struct RecursiveEdgeExpander<'query, E: Erasure, Vertex: Clone + Debug + 'query> {
     context: Option<DataContext<Vertex>>,
     neighbor_base: Option<DataContext<Vertex>>,
-    neighbors: VertexIterator<'query, Vertex>,
+    neighbors: E::Stage<'query, Vertex>,
     has_neighbors: bool,
     neighbors_ended: bool,
 }
 
-impl<'query, Vertex: Clone + Debug + 'query> RecursiveEdgeExpander<'query, Vertex> {
+impl<'query, E: Erasure, Vertex: Clone + Debug + 'query> RecursiveEdgeExpander<'query, E, Vertex> {
     pub fn new(
         context: DataContext<Vertex>,
-        neighbors: VertexIterator<'query, Vertex>,
-    ) -> RecursiveEdgeExpander<'query, Vertex> {
+        neighbors: E::Stage<'query, Vertex>,
+    ) -> RecursiveEdgeExpander<'query, E, Vertex> {
         RecursiveEdgeExpander {
             context: Some(context),
             neighbor_base: None,
@@ -1243,7 +1240,9 @@ impl<'query, Vertex: Clone + Debug + 'query> RecursiveEdgeExpander<'query, Verte
     }
 }
 
-impl<'query, Vertex: Clone + Debug + 'query> Iterator for RecursiveEdgeExpander<'query, Vertex> {
+impl<'query, E: Erasure, Vertex: Clone + Debug + 'query> Iterator
+    for RecursiveEdgeExpander<'query, E, Vertex>
+{
     type Item = DataContext<Vertex>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -1311,13 +1310,13 @@ fn unpack_piggyback_inner<Vertex: Debug + Clone>(
     output.push(context);
 }
 
-fn post_process_recursive_expansion<'query, Vertex: Clone + Debug + 'query>(
-    iterator: ContextIterator<'query, Vertex>,
-) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.flat_map(|context| unpack_piggyback(context)).map(|context| {
+fn post_process_recursive_expansion<'query, E: Erasure, Vertex: Clone + Debug + 'query>(
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Erased<'query, E, DataContext<Vertex>> {
+    iterator.flat_map(|context| unpack_piggyback(context)).map(|context| {
         assert!(context.piggyback.is_none());
         context.ensure_unsuspended()
-    }))
+    })
 }
 
 #[cfg(test)]

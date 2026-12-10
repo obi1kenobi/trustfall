@@ -6,7 +6,6 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use git_url_parse::{GitUrl, types::provider::GenericProvider};
 use hn_api::{HnClient, types::Item};
 use octorust::types::{ContentFile, FullRepository};
 use tokio::runtime::Runtime;
@@ -730,39 +729,35 @@ impl<'a> Adapter<'a> for DemoAdapter {
 }
 
 fn resolve_url(url: &str) -> Option<Vertex> {
-    // HACK: Avoiding this bug https://github.com/tjtelan/git-url-parse-rs/issues/22
-    if !url.contains("github.com") && !url.contains("gitlab.com") {
-        return Some(Vertex::Webpage(Rc::from(url)));
-    }
+    let webpage = || Some(Vertex::Webpage(Rc::from(url)));
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return webpage();
+    };
 
-    let maybe_git_url = GitUrl::parse(url);
-    match maybe_git_url {
-        Ok(git_url) => {
-            let provider = match git_url.provider_info::<GenericProvider>() {
-                Ok(provider) => provider,
-                Err(_) => return Some(Vertex::Webpage(Rc::from(url))),
-            };
-            let path = git_url.path().trim_matches('/');
-            let path = path.strip_suffix(".git").unwrap_or(path);
+    let path = parsed.path().trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    let Some((owner, repo)) = path
+        .split_once('/')
+        .filter(|(owner, repo)| !owner.is_empty() && !repo.is_empty() && !repo.contains('/'))
+    else {
+        // The link points *within* the repo rather than *at* the repo.
+        // This is just a regular link to a webpage.
+        return webpage();
+    };
 
-            if provider.fullname() != path {
-                // The link points *within* the repo rather than *at* the repo.
-                // This is just a regular link to a webpage.
-                Some(Vertex::Webpage(Rc::from(url)))
-            } else if matches!(git_url.host(), Some("github.com")) {
-                let future = get_repos_client().get(provider.owner(), provider.repo());
-                match get_runtime().block_on(future) {
-                    Ok(repo) => Some(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
-                    Err(e) => {
-                        eprintln!("Error getting repository information for url {url}: {e}",);
-                        None
-                    }
+    match parsed.host_str() {
+        Some("github.com") => {
+            let future = get_repos_client().get(owner, repo);
+            match get_runtime().block_on(future) {
+                Ok(repo) => Some(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
+                Err(e) => {
+                    eprintln!("Error getting repository information for url {url}: {e}",);
+                    None
                 }
-            } else {
-                Some(Vertex::Repository(Rc::from(url)))
             }
         }
-        Err(..) => Some(Vertex::Webpage(Rc::from(url))),
+        Some("gitlab.com") => Some(Vertex::Repository(Rc::from(url))),
+        _ => webpage(),
     }
 }
 

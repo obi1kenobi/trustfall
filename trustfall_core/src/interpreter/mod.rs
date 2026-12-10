@@ -11,6 +11,7 @@ use crate::{
 use self::error::QueryArgumentsError;
 
 pub mod basic_adapter;
+mod erasure;
 pub mod error;
 pub mod execution;
 mod filtering;
