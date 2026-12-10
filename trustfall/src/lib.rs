@@ -43,15 +43,16 @@ pub mod provider {
     pub use trustfall_core::interpreter::basic_adapter::BasicAdapter;
     pub use trustfall_core::interpreter::{
         Adapter, AsVertex, CandidateValue, ContextIterator, ContextOutcomeIterator, DataContext,
-        DynamicallyResolvedValue, EdgeInfo, QueryInfo, Range, RequiredProperty, ResolveEdgeInfo,
-        ResolveInfo, Typename, VertexInfo, VertexIterator,
+        DynamicallyResolvedValue, EdgeInfo, FallibleAdapter, QueryInfo, Range, RequiredProperty,
+        ResolveEdgeInfo, ResolveInfo, Typename, VertexInfo, VertexIterator,
     };
     pub use trustfall_core::ir::{EdgeParameters, Eid, Vid};
 
     // Helpers for common operations when building adapters.
     pub use trustfall_core::interpreter::helpers::{
         check_adapter_invariants, resolve_coercion_using_schema, resolve_coercion_with,
-        resolve_neighbors_with, resolve_property_with, resolve_typename,
+        resolve_neighbors_with, resolve_property_with, resolve_typename, try_resolve_coercion_with,
+        try_resolve_neighbors_with, try_resolve_neighbors_with_fallible, try_resolve_property_with,
     };
     pub use trustfall_core::{accessor_property, field_property};
 
@@ -80,4 +81,24 @@ pub fn execute_query<'vertex>(
     let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
 
     Ok(trustfall_core::interpreter::execution::interpret_ir(adapter, parsed_query, vars)?)
+}
+
+/// Run a Trustfall query over a data provider that can fail while the query runs.
+///
+/// Each item is a result of the query, or the error that the adapter reported in its place.
+/// The results that an error does not affect are still produced, so the caller chooses
+/// whether to stop at the first error or to continue past it.
+#[allow(clippy::type_complexity)]
+pub fn try_execute_query<'vertex, AdapterT: provider::FallibleAdapter<'vertex> + 'vertex>(
+    schema: &Schema,
+    adapter: Arc<AdapterT>,
+    query: &str,
+    variables: BTreeMap<impl Into<Arc<str>>, impl Into<FieldValue>>,
+) -> anyhow::Result<
+    Box<dyn Iterator<Item = Result<BTreeMap<Arc<str>, FieldValue>, AdapterT::Error>> + 'vertex>,
+> {
+    let parsed_query = trustfall_core::frontend::parse(schema, query)?;
+    let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
+
+    Ok(trustfall_core::interpreter::execution::try_interpret_ir(adapter, parsed_query, vars)?)
 }

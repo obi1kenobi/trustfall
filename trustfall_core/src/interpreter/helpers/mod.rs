@@ -90,6 +90,94 @@ pub fn resolve_coercion_with<
     }))
 }
 
+/// Helper for implementing [`FallibleAdapter::resolve_property`].
+///
+/// Like [`resolve_property_with`], for a resolver function that can fail.
+///
+/// [`FallibleAdapter::resolve_property`]: super::FallibleAdapter::resolve_property
+pub fn try_resolve_property_with<
+    'vertex,
+    Vertex: Debug + Clone + 'vertex,
+    V: AsVertex<Vertex> + 'vertex,
+    E: 'vertex,
+>(
+    contexts: ContextIterator<'vertex, V>,
+    mut resolver: impl FnMut(&Vertex) -> Result<FieldValue, E> + 'vertex,
+) -> ContextOutcomeIterator<'vertex, V, Result<FieldValue, E>> {
+    Box::new(contexts.map(move |ctx| {
+        let value = ctx.active_vertex::<Vertex>().map_or(Ok(FieldValue::Null), &mut resolver);
+        (ctx, value)
+    }))
+}
+
+/// Helper for implementing [`FallibleAdapter::resolve_neighbors`]
+/// when looking up a vertex's neighbors can fail, but produces all of them if it does not.
+///
+/// Like [`resolve_neighbors_with`], for a resolver function that can fail.
+///
+/// [`FallibleAdapter::resolve_neighbors`]: super::FallibleAdapter::resolve_neighbors
+pub fn try_resolve_neighbors_with<
+    'vertex,
+    Vertex: Debug + Clone + 'vertex,
+    V: AsVertex<Vertex> + 'vertex,
+    E: 'vertex,
+    Neighbors: IntoIterator<Item = Vertex, IntoIter: 'vertex>,
+>(
+    contexts: ContextIterator<'vertex, V>,
+    mut resolver: impl FnMut(&Vertex) -> Result<Neighbors, E> + 'vertex,
+) -> ContextOutcomeIterator<'vertex, V, VertexIterator<'vertex, Result<Vertex, E>>> {
+    try_resolve_neighbors_with_fallible(contexts, move |vertex| {
+        resolver(vertex).map(|neighbors| neighbors.into_iter().map(Ok))
+    })
+}
+
+/// Helper for implementing [`FallibleAdapter::resolve_neighbors`]
+/// when a vertex's neighbors can also fail one by one, such as when each is fetched separately.
+///
+/// Like [`try_resolve_neighbors_with`], for a resolver function whose neighbors are `Result`s.
+///
+/// [`FallibleAdapter::resolve_neighbors`]: super::FallibleAdapter::resolve_neighbors
+pub fn try_resolve_neighbors_with_fallible<
+    'vertex,
+    Vertex: Debug + Clone + 'vertex,
+    V: AsVertex<Vertex> + 'vertex,
+    E: 'vertex,
+    Neighbors: IntoIterator<Item = Result<Vertex, E>, IntoIter: 'vertex>,
+>(
+    contexts: ContextIterator<'vertex, V>,
+    mut resolver: impl FnMut(&Vertex) -> Result<Neighbors, E> + 'vertex,
+) -> ContextOutcomeIterator<'vertex, V, VertexIterator<'vertex, Result<Vertex, E>>> {
+    Box::new(contexts.map(move |ctx| {
+        let neighbors: VertexIterator<'vertex, Result<Vertex, E>> =
+            match ctx.active_vertex::<Vertex>().map(&mut resolver) {
+                None => Box::new(std::iter::empty()),
+                Some(Ok(neighbors)) => Box::new(neighbors.into_iter()),
+                Some(Err(error)) => Box::new(std::iter::once(Err(error))),
+            };
+        (ctx, neighbors)
+    }))
+}
+
+/// Helper for implementing [`FallibleAdapter::resolve_coercion`].
+///
+/// Like [`resolve_coercion_with`], for a resolver function that can fail.
+///
+/// [`FallibleAdapter::resolve_coercion`]: super::FallibleAdapter::resolve_coercion
+pub fn try_resolve_coercion_with<
+    'vertex,
+    Vertex: Debug + Clone + 'vertex,
+    V: AsVertex<Vertex> + 'vertex,
+    E: 'vertex,
+>(
+    contexts: ContextIterator<'vertex, V>,
+    mut resolver: impl FnMut(&Vertex) -> Result<bool, E> + 'vertex,
+) -> ContextOutcomeIterator<'vertex, V, Result<bool, E>> {
+    Box::new(contexts.map(move |ctx| {
+        let can_coerce = ctx.active_vertex::<Vertex>().map_or(Ok(false), &mut resolver);
+        (ctx, can_coerce)
+    }))
+}
+
 /// Helper for implementing [`BasicAdapter::resolve_coercion`] and equivalents.
 ///
 /// Uses the schema to look up all the subtypes of the coercion target type.

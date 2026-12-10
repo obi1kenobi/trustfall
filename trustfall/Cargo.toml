@@ -1,7 +1,7 @@
 [package]
 name = "trustfall"
 version = "0.8.2"
-license = "Apache-2.0"
+license.workspace = true
 description = "The trustfall query engine, empowering you to query everything."
 repository = "https://github.com/obi1kenobi/trustfall"
 readme = "../README.md"

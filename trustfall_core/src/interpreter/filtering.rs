@@ -5,7 +5,8 @@ use regex::Regex;
 use crate::ir::{Argument, FieldRef, FieldValue, IRQueryComponent, LocalField, Operation, Vid};
 
 use super::{
-    Adapter, ContextIterator, ContextOutcomeIterator, DataContext, TaggedValue,
+    DataContext, TaggedValue,
+    erasure::{Contexts, Erased, ErasedAdapter, Erasure},
     execution::{
         QueryCarrier, compute_context_field_with_separate_value,
         compute_fold_specific_field_with_separate_value, compute_local_field_with_separate_value,
@@ -225,16 +226,17 @@ pub(super) fn regex_matches_optimized(left: &FieldValue, regex: &Regex) -> bool 
 
 fn apply_unary_filter<
     'query,
+    E: Erasure,
     Vertex: Debug + Clone + 'query,
     FilterFn: Fn(&FieldValue) -> bool + 'query,
 >(
     filter_op: FilterFn,
-    iterator: ContextIterator<'query, Vertex>,
-) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.filter_map(move |mut context| {
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Erased<'query, E, DataContext<Vertex>> {
+    iterator.filter_map(move |mut context| {
         let last_value = context.values.pop().expect("no value present");
         (context.within_nonexistent_optional() || filter_op(&last_value)).then_some(context)
-    }))
+    })
 }
 
 #[inline(always)]
@@ -242,10 +244,10 @@ fn is_null(value: &FieldValue) -> bool {
     matches!(value, FieldValue::Null)
 }
 
-fn attempt_apply_unary_filter<'query, Vertex: Debug + Clone + 'query>(
+fn attempt_apply_unary_filter<'query, E: Erasure, Vertex: Debug + Clone + 'query>(
     filter: &Operation<(), &Argument>,
-    iterator: ContextIterator<'query, Vertex>,
-) -> Result<ContextIterator<'query, Vertex>, ContextIterator<'query, Vertex>> {
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Result<Erased<'query, E, DataContext<Vertex>>, Erased<'query, E, DataContext<Vertex>>> {
     match filter {
         Operation::IsNull(_) => Ok(apply_unary_filter(is_null, iterator)),
         Operation::IsNotNull(_) => Ok(apply_unary_filter(|v| !is_null(v), iterator)),
@@ -253,14 +255,14 @@ fn attempt_apply_unary_filter<'query, Vertex: Debug + Clone + 'query>(
     }
 }
 
-pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
+pub(super) fn apply_filter<'query, AdapterT: ErasedAdapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     current_vid: Vid,
     filter: &Operation<(), &Argument>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    iterator: Contexts<'query, AdapterT>,
+) -> Contexts<'query, AdapterT> {
     // If the filter operator is unary, we don't need to evaluate any arguments.
     // Short-circuit it here.
     let iterator = match attempt_apply_unary_filter(filter, iterator) {
@@ -294,17 +296,15 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
                     field_name: context_field.field_name.clone(),
                     field_type: context_field.field_type.clone(),
                 };
-                Box::new(
-                    compute_local_field_with_separate_value(
-                        adapter,
-                        carrier,
-                        component,
-                        current_vid,
-                        &local_equivalent_field,
-                        iterator,
-                    )
-                    .map(|(ctx, value)| (ctx, TaggedValue::Some(value))),
+                compute_local_field_with_separate_value(
+                    adapter,
+                    carrier,
+                    component,
+                    current_vid,
+                    &local_equivalent_field,
+                    iterator,
                 )
+                .map(|(ctx, value)| (ctx, TaggedValue::Some(value)))
             } else {
                 compute_context_field_with_separate_value(
                     adapter,
@@ -327,10 +327,10 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
                 // This value represents an imported tag value from an outer component.
                 // Grab its value from the context itself.
                 let cloned_ref = field_ref.clone();
-                Box::new(iterator.map(move |ctx| {
+                iterator.map(move |ctx| {
                     let right_value = ctx.imported_tags[&cloned_ref].clone();
                     (ctx, right_value)
-                }))
+                })
             };
             apply_filter_with_tagged_argument_value(filter, argument_value_iterator)
         }
@@ -348,35 +348,37 @@ macro_rules! not {
 
 fn apply_filter_op_with_static_argument<
     'query,
+    E: Erasure,
     RightValue: 'query,
     Vertex: Debug + Clone + 'query,
     FilterFn: Fn(&FieldValue, &RightValue) -> bool + 'query,
 >(
     right_value: RightValue,
     filter_op: FilterFn,
-    iterator: ContextIterator<'query, Vertex>,
-) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.filter_map(move |mut ctx| {
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Erased<'query, E, DataContext<Vertex>> {
+    iterator.filter_map(move |mut ctx| {
         let left_value = ctx.values.pop().expect("no value present");
         apply_filter_op(ctx, &filter_op, &left_value, &right_value)
-    }))
+    })
 }
 
 fn apply_filter_op_with_tagged_argument<
     'query,
+    E: Erasure,
     Vertex: Debug + Clone + 'query,
     FilterFn: Fn(&FieldValue, &FieldValue) -> bool + 'query,
 >(
     filter_op: FilterFn,
-    iterator: ContextOutcomeIterator<'query, Vertex, TaggedValue>,
-) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.filter_map(move |(mut ctx, tagged_value)| {
+    iterator: Erased<'query, E, (DataContext<Vertex>, TaggedValue)>,
+) -> Erased<'query, E, DataContext<Vertex>> {
+    iterator.filter_map(move |(mut ctx, tagged_value)| {
         let left_value = ctx.values.pop().expect("no value present");
         let TaggedValue::Some(right_value) = tagged_value else {
             return Some(ctx);
         };
         apply_filter_op(ctx, &filter_op, &left_value, &right_value)
-    }))
+    })
 }
 
 #[inline(always)]
@@ -400,11 +402,11 @@ fn apply_filter_op<
     (ctx.within_nonexistent_optional() || filter_op(left, right)).then_some(ctx)
 }
 
-fn apply_filter_with_static_argument_value<'query, Vertex: Debug + Clone + 'query>(
+fn apply_filter_with_static_argument_value<'query, E: Erasure, Vertex: Debug + Clone + 'query>(
     filter: &Operation<(), &Argument>,
     right_value: FieldValue,
-    iterator: ContextIterator<'query, Vertex>,
-) -> ContextIterator<'query, Vertex> {
+    iterator: Erased<'query, E, DataContext<Vertex>>,
+) -> Erased<'query, E, DataContext<Vertex>> {
     match filter {
         Operation::Equals(_, _) => {
             apply_filter_op_with_static_argument(right_value, equals, iterator)
@@ -471,10 +473,10 @@ fn apply_filter_with_static_argument_value<'query, Vertex: Debug + Clone + 'quer
     }
 }
 
-fn apply_filter_with_tagged_argument_value<'query, Vertex: Debug + Clone + 'query>(
+fn apply_filter_with_tagged_argument_value<'query, E: Erasure, Vertex: Debug + Clone + 'query>(
     filter: &Operation<(), &Argument>,
-    argument_value_iterator: ContextOutcomeIterator<'query, Vertex, TaggedValue>,
-) -> ContextIterator<'query, Vertex> {
+    argument_value_iterator: Erased<'query, E, (DataContext<Vertex>, TaggedValue)>,
+) -> Erased<'query, E, DataContext<Vertex>> {
     match filter {
         Operation::Equals(_, _) => {
             apply_filter_op_with_tagged_argument(equals, argument_value_iterator)
