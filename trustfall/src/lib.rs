@@ -35,6 +35,7 @@
 #![forbid(unsafe_code)]
 #![forbid(unused_lifetimes)]
 #![forbid(elided_lifetimes_in_paths)]
+#![cfg_attr(docsrs, feature(doc_cfg))]
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -43,15 +44,24 @@ pub mod provider {
     pub use trustfall_core::interpreter::basic_adapter::BasicAdapter;
     pub use trustfall_core::interpreter::{
         Adapter, AsVertex, CandidateValue, ContextIterator, ContextOutcomeIterator, DataContext,
-        DynamicallyResolvedValue, EdgeInfo, QueryInfo, Range, RequiredProperty, ResolveEdgeInfo,
-        ResolveInfo, Typename, VertexInfo, VertexIterator,
+        DynamicallyResolvedValue, EdgeInfo, FallibleAdapter, QueryInfo, Range, RequiredProperty,
+        ResolveEdgeInfo, ResolveInfo, Typename, VertexInfo, VertexIterator,
     };
+    #[cfg(feature = "async")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
+    pub use trustfall_core::interpreter::{
+        AsyncAdapter, ContextOutcomeStream, ContextStream, FallibleAsyncAdapter, VertexStream,
+    };
+    #[cfg(feature = "async")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "async")))]
+    pub use trustfall_core::interpreter::{async_basic_adapter::AsyncBasicAdapter, async_helpers};
     pub use trustfall_core::ir::{EdgeParameters, Eid, Vid};
 
     // Helpers for common operations when building adapters.
     pub use trustfall_core::interpreter::helpers::{
         check_adapter_invariants, resolve_coercion_using_schema, resolve_coercion_with,
-        resolve_neighbors_with, resolve_property_with, resolve_typename,
+        resolve_neighbors_with, resolve_property_with, resolve_typename, try_resolve_coercion_with,
+        try_resolve_neighbors_with, try_resolve_neighbors_with_fallible, try_resolve_property_with,
     };
     pub use trustfall_core::{accessor_property, field_property};
 
@@ -80,4 +90,66 @@ pub fn execute_query<'vertex>(
     let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
 
     Ok(trustfall_core::interpreter::execution::interpret_ir(adapter, parsed_query, vars)?)
+}
+
+/// Run a Trustfall query over a data provider that can fail while the query runs.
+///
+/// Each item is a result of the query, or the error that the adapter reported in its place.
+/// The results that an error does not affect are still produced, so the caller chooses
+/// whether to stop at the first error or to continue past it.
+#[allow(clippy::type_complexity)]
+pub fn try_execute_query<'vertex, AdapterT: provider::FallibleAdapter<'vertex> + 'vertex>(
+    schema: &Schema,
+    adapter: Arc<AdapterT>,
+    query: &str,
+    variables: BTreeMap<impl Into<Arc<str>>, impl Into<FieldValue>>,
+) -> anyhow::Result<
+    Box<dyn Iterator<Item = Result<BTreeMap<Arc<str>, FieldValue>, AdapterT::Error>> + 'vertex>,
+> {
+    let parsed_query = trustfall_core::frontend::parse(schema, query)?;
+    let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
+
+    Ok(trustfall_core::interpreter::execution::try_interpret_ir(adapter, parsed_query, vars)?)
+}
+
+/// Run a Trustfall query over a data provider whose resolvers produce streams.
+///
+/// The results are a stream too, and no work is done on the query except while it is polled.
+/// The stream is not `Send`, so it has to be polled on the thread that it was made on.
+#[cfg(feature = "async")]
+#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
+pub fn execute_query_async<'vertex>(
+    schema: &Schema,
+    adapter: Arc<impl provider::AsyncAdapter<'vertex> + 'vertex>,
+    query: &str,
+    variables: BTreeMap<impl Into<Arc<str>>, impl Into<FieldValue>>,
+) -> anyhow::Result<provider::VertexStream<'vertex, BTreeMap<Arc<str>, FieldValue>>> {
+    let parsed_query = trustfall_core::frontend::parse(schema, query)?;
+    let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
+
+    Ok(trustfall_core::interpreter::execution::interpret_ir_async(adapter, parsed_query, vars)?)
+}
+
+/// Run a Trustfall query over a data provider whose resolvers produce streams and can fail.
+///
+/// This is [`execute_query_async`] with the results of [`try_execute_query`]:
+/// each item is a result of the query, or the error that the adapter reported in its place.
+#[cfg(feature = "async")]
+#[cfg_attr(docsrs, doc(cfg(feature = "async")))]
+#[allow(clippy::type_complexity)]
+pub fn try_execute_query_async<
+    'vertex,
+    AdapterT: provider::FallibleAsyncAdapter<'vertex> + 'vertex,
+>(
+    schema: &Schema,
+    adapter: Arc<AdapterT>,
+    query: &str,
+    variables: BTreeMap<impl Into<Arc<str>>, impl Into<FieldValue>>,
+) -> anyhow::Result<
+    provider::VertexStream<'vertex, Result<BTreeMap<Arc<str>, FieldValue>, AdapterT::Error>>,
+> {
+    let parsed_query = trustfall_core::frontend::parse(schema, query)?;
+    let vars = Arc::new(variables.into_iter().map(|(k, v)| (k.into(), v.into())).collect());
+
+    Ok(trustfall_core::interpreter::execution::try_interpret_ir_async(adapter, parsed_query, vars)?)
 }

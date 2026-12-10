@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use adapter::DemoAdapter;
 use serde::Deserialize;
-use trustfall::{FieldValue, Schema, TransparentValue, execute_query};
+use trustfall::{FieldValue, Schema, TransparentValue, try_execute_query};
 
 mod actions_parser;
 mod adapter;
@@ -58,18 +58,27 @@ fn run_query(path: &str) {
 
     let mut total_query_duration: Duration = Default::default();
     let mut current_instant = Instant::now();
-    for (index, data_item) in execute_query(schema, adapter, input_query.query, input_query.args)
+    let mut result_number = 0usize;
+    for data_item in try_execute_query(schema, adapter, input_query.query, input_query.args)
         .expect("not a valid query")
-        .enumerate()
     {
         let next_item_duration = current_instant.elapsed();
         total_query_duration += next_item_duration;
+
+        let data_item = match data_item {
+            Ok(data_item) => data_item,
+            Err(error) => {
+                eprintln!("\nA result could not be fetched: {error}");
+                current_instant = Instant::now();
+                continue;
+            }
+        };
 
         // Use the value variant with an untagged enum serialization, to make the printout cleaner.
         let data_item: BTreeMap<Arc<str>, TransparentValue> =
             data_item.into_iter().map(|(k, v)| (k, v.into())).collect();
 
-        let result_number = index + 1;
+        result_number += 1;
         println!(
             "\nResult {result_number} fetched in {next_item_duration:?}, {}",
             serde_json::to_string_pretty(&data_item).unwrap()
