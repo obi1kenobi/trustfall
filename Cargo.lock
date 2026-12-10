@@ -605,9 +605,7 @@ dependencies = [
  "async-graphql-value",
  "base64 0.23.1",
  "consecrates",
- "csv",
  "futures-executor",
- "git-url-parse",
  "hn_api",
  "itertools",
  "maplit",
@@ -954,33 +952,10 @@ dependencies = [
 ]
 
 [[package]]
-name = "getset"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6cf442baaabe4213ce7d1239afc26c039180b6456da2cededa316ae2c8a77a77"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "gimli"
 version = "0.34.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1033caf0b349c518623b5396bfb2cf0bddf44f0306d543a250e5743297aafd10"
-
-[[package]]
-name = "git-url-parse"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8df306e4dfc91752e89b74c88ee876c8518890600f82255254828f9192dd003c"
-dependencies = [
- "getset",
- "nom",
- "thiserror 2.0.21",
- "url 2.5.8",
-]
 
 [[package]]
 name = "glob"
@@ -1824,15 +1799,6 @@ dependencies = [
  "cfg-if 0.1.10",
  "libc",
  "winapi 0.3.9",
-]
-
-[[package]]
-name = "nom"
-version = "8.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
-dependencies = [
- "memchr",
 ]
 
 [[package]]
@@ -2957,7 +2923,6 @@ version = "0.1.0"
 dependencies = [
  "console_error_panic_hook",
  "js-sys",
- "ron",
  "schemaless",
  "serde",
  "serde_json",
@@ -3817,6 +3782,8 @@ version = "0.8.2"
 dependencies = [
  "async-graphql-parser",
  "async-graphql-value",
+ "futures-core",
+ "futures-util",
  "globset",
  "itertools",
  "maplit",
@@ -3895,7 +3862,6 @@ dependencies = [
  "gloo-utils",
  "js-sys",
  "maplit",
- "ron",
  "serde",
  "serde_json",
  "trustfall_core",
