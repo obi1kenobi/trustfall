@@ -124,6 +124,16 @@ jobs:
         run: uv run pytest
 
       - name: maturin build and test
+        # When uv builds the wheel from the source distribution, Cargo reports
+        # `unused_workspace_dependencies` because maturin's build approach
+        # keeps `anyhow` in `[workspace.dependencies]` while omitting the crates that inherit it.
+        #
+        # Cargo has no per-lint environment override. `CARGO_BUILD_WARNINGS` also
+        # affects rustc warnings, so keep those fatal with `RUSTFLAGS`.
+        # Remove both overrides if maturin eventually prunes unused workspace dependencies.
+        env:
+          CARGO_BUILD_WARNINGS: warn
+          RUSTFLAGS: -D warnings
         run: uv build
 
       - name: mypy

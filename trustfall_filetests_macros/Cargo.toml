@@ -1,7 +1,7 @@
 [package]
 name = "trustfall_filetests_macros"
 version = "0.2.0"
-license = "Apache-2.0"
+license.workspace = true
 description = "Macros powering the trustfall project's filetests implementation."
 repository = "https://github.com/obi1kenobi/trustfall"
 edition.workspace = true
@@ -16,6 +16,6 @@ proc-macro = true
 [dependencies]
 globset = { workspace = true }
 walkdir = { workspace = true }
-proc-macro2 = "^1.0.107"
-syn = { version = "3.0.9", features = ["full"] }
-quote = "1.0"
+proc-macro2 = { workspace = true }
+syn = { workspace = true, features = ["full"] }
+quote = { workspace = true }
