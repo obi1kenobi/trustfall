@@ -1,7 +1,5 @@
 #!/usr/bin/env python3
-"""Enforce the repository's content-pinned allowlist of Cargo build scripts.
-
-The policy intentionally treats build-script discovery conservatively:
+"""Enforce the repository's policy on Cargo build scripts and configuration.
 
 * Every file beneath ``--repository`` (outside explicitly excluded metadata and
   package-manager artifact directories) whose basename case-folds to ``build.rs``
@@ -14,9 +12,13 @@ The policy intentionally treats build-script discovery conservatively:
   where arbitrary code may be substituted.
 * Every file beneath ``--repository`` whose basename case-folds to
   ``Cargo.toml`` is parsed as TOML. Parse failures and symlinked manifests fail
-  closed. Any ``[package]`` ``build`` key is forbidden, including
-  ``build = false``; approved conventional ``build.rs`` files are the only
-  repository-local exception mechanism.
+  closed. The policy forbids the ``build`` key, even ``build = false``,
+  in ``[package]`` and its alias ``[project]``, which Cargo accepts
+  in editions before 2024.
+* Cargo can run a compiler wrapper specified in ``.cargo/config`` or
+  ``.cargo/config.toml``. It searches the working directory and its ancestors
+  for these files. Since CI also runs Cargo in subdirectories, the scan
+  rejects both paths at any depth, regardless of case.
 
 Normally, every entry in the exceptions file must be present. This detects stale
 policy entries. When a trusted current policy is applied to another selected
@@ -114,7 +116,7 @@ def load_exceptions(path: Path) -> dict[str, str]:
 def discover_policy_inputs(
     repository: Path,
 ) -> tuple[list[str], list[str], list[str]]:
-    """Discover build scripts, manifests, and fail-closed traversal errors."""
+    """Collect build scripts and manifests, and flag forbidden paths."""
     build_scripts: list[str] = []
     manifests: list[str] = []
     errors: list[str] = []
@@ -146,14 +148,23 @@ def discover_policy_inputs(
 
             for name in sorted(file_names):
                 folded_name = name.casefold()
-                if folded_name not in {"build.rs", "cargo.toml"}:
+                if folded_name not in {
+                    "build.rs",
+                    "cargo.toml",
+                    "config",
+                    "config.toml",
+                }:
                     continue
 
-                repository_path = (root_path / name).relative_to(repository).as_posix()
+                path = (root_path / name).relative_to(repository)
                 if folded_name == "build.rs":
-                    build_scripts.append(repository_path)
-                else:
-                    manifests.append(repository_path)
+                    build_scripts.append(path.as_posix())
+                elif folded_name == "cargo.toml":
+                    manifests.append(path.as_posix())
+                elif path.parent.name.casefold() == ".cargo":
+                    errors.append(
+                        f"Cargo configuration is forbidden: {path.as_posix()}"
+                    )
     except OSError as error:
         traversal_error(error)
 
@@ -233,12 +244,13 @@ def check_repository(
             errors.append(f"failed to parse {path}: {error}")
             continue
 
-        package = manifest.get("package")
-        if isinstance(package, dict) and "build" in package:
-            errors.append(
-                f"custom [package] build setting is forbidden: {path} "
-                f"(build = {package['build']!r})"
-            )
+        for table in ("package", "project"):
+            package = manifest.get(table)
+            if isinstance(package, dict) and "build" in package:
+                errors.append(
+                    f"custom [{table}] build setting is forbidden: {path} "
+                    f"(build = {package['build']!r})"
+                )
 
     if errors:
         formatted = "\n".join(f"- {error}" for error in errors)
