@@ -6,9 +6,9 @@ use std::{
     sync::{Arc, OnceLock},
 };
 
-use git_url_parse::{GitUrl, types::provider::GenericProvider};
 use hn_api::{HnClient, types::Item};
 use octorust::types::{ContentFile, FullRepository};
+use reqwest::Url;
 use tokio::runtime::Runtime;
 use trustfall::{
     FieldValue,
@@ -729,40 +729,58 @@ impl<'a> Adapter<'a> for DemoAdapter {
     }
 }
 
-fn resolve_url(url: &str) -> Option<Vertex> {
-    // HACK: Avoiding this bug https://github.com/tjtelan/git-url-parse-rs/issues/22
-    if !url.contains("github.com") && !url.contains("gitlab.com") {
-        return Some(Vertex::Webpage(Rc::from(url)));
+#[derive(Debug, PartialEq, Eq)]
+enum RepositoryLink {
+    GitHub { owner: String, repo: String },
+    GitLab,
+}
+
+fn parse_repository_link(url: &str) -> Option<RepositoryLink> {
+    let parsed;
+    let (host, path) = if let Some(remote) = url.strip_prefix("git@") {
+        // Git's scp-style shorthand (git@host:owner/repo.git) isn't a URL.
+        remote.split_once(':')?
+    } else {
+        parsed = Url::parse(url).ok()?;
+        if !matches!(
+            parsed.scheme(),
+            "http" | "https" | "ssh" | "git" | "git+http" | "git+https" | "git+ssh" | "ssh+git"
+        ) {
+            return None;
+        }
+        (parsed.host_str()?, parsed.path())
+    };
+
+    // Only recognize owner/repo links. A deeper path can point inside a repository
+    // even when it ends in .git, as in owner/repo/tree/main.git.
+    let path = path.strip_prefix('/').unwrap_or(path);
+    let (owner, repo) = path.trim_end_matches('/').split_once('/')?;
+    let repo = repo.strip_suffix(".git").unwrap_or(repo);
+    if owner.is_empty() || repo.is_empty() || repo.contains('/') {
+        return None;
     }
 
-    let maybe_git_url = GitUrl::parse(url);
-    match maybe_git_url {
-        Ok(git_url) => {
-            let provider = match git_url.provider_info::<GenericProvider>() {
-                Ok(provider) => provider,
-                Err(_) => return Some(Vertex::Webpage(Rc::from(url))),
-            };
-            let path = git_url.path().trim_matches('/');
-            let path = path.strip_suffix(".git").unwrap_or(path);
+    match host {
+        "github.com" => Some(RepositoryLink::GitHub { owner: owner.into(), repo: repo.into() }),
+        "gitlab.com" => Some(RepositoryLink::GitLab),
+        _ => None,
+    }
+}
 
-            if provider.fullname() != path {
-                // The link points *within* the repo rather than *at* the repo.
-                // This is just a regular link to a webpage.
-                Some(Vertex::Webpage(Rc::from(url)))
-            } else if matches!(git_url.host(), Some("github.com")) {
-                let future = get_repos_client().get(provider.owner(), provider.repo());
-                match get_runtime().block_on(future) {
-                    Ok(repo) => Some(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
-                    Err(e) => {
-                        eprintln!("Error getting repository information for url {url}: {e}",);
-                        None
-                    }
+fn resolve_url(url: &str) -> Option<Vertex> {
+    match parse_repository_link(url) {
+        Some(RepositoryLink::GitHub { owner, repo }) => {
+            let future = get_repos_client().get(&owner, &repo);
+            match get_runtime().block_on(future) {
+                Ok(repo) => Some(Repository::new(url.to_string(), Rc::new(repo.body)).into()),
+                Err(e) => {
+                    eprintln!("Error getting repository information for url {url}: {e}");
+                    None
                 }
-            } else {
-                Some(Vertex::Repository(Rc::from(url)))
             }
         }
-        Err(..) => Some(Vertex::Webpage(Rc::from(url))),
+        Some(RepositoryLink::GitLab) => Some(Vertex::Repository(Rc::from(url))),
+        None => Some(Vertex::Webpage(Rc::from(url))),
     }
 }
 
@@ -782,6 +800,61 @@ fn get_repo_file_content(repo: &FullRepository, path: &str) -> Option<ContentFil
                 "Error getting repo {owner}/{repo_name} branch {main_branch} file {path}: {e}",
             );
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RepositoryLink, parse_repository_link};
+
+    #[test]
+    fn github_links_identify_the_owner_and_repository() {
+        let expected = Some(RepositoryLink::GitHub { owner: "a".into(), repo: "b".into() });
+        for url in [
+            "https://github.com/a/b",
+            "http://github.com/a/b/",
+            "https://github.com/a/b.git/",
+            "https://GITHUB.COM/a/b?tab=readme#usage",
+            "ssh://git@github.com/a/b.git",
+            "git://github.com/a/b.git",
+            "git+http://github.com/a/b.git",
+            "git+https://github.com/a/b.git",
+            "git+ssh://git@github.com/a/b.git",
+            "ssh+git://git@github.com/a/b.git",
+            "git@github.com:a/b.git",
+            "git@github.com:/a/b.git",
+        ] {
+            assert_eq!(parse_repository_link(url), expected, "{url}");
+        }
+    }
+
+    #[test]
+    fn gitlab_links_identify_a_generic_repository() {
+        for url in ["https://gitlab.com/a/b", "git@gitlab.com:a/b.git"] {
+            assert_eq!(parse_repository_link(url), Some(RepositoryLink::GitLab), "{url}");
+        }
+    }
+
+    #[test]
+    fn other_links_remain_webpages() {
+        for url in [
+            "https://example.org/github.com/repo",
+            "https://github.com.example.org/a/b",
+            "git@example.org:a/b.git",
+            "git@github.com/a/b.git",
+            "https://github.com:bad-port/a/b",
+            "ssh:///a/b",
+            "file://github.com/a/b",
+            "https://github.com/a",
+            "https://github.com//b",
+            "https://github.com//a/b",
+            "https://github.com/a/.git",
+            "https://github.com/a/b/issues/1",
+            "https://github.com/a/b/tree/main.git",
+            "https://gitlab.com/a/b/c.git",
+        ] {
+            assert_eq!(parse_repository_link(url), None, "{url}");
         }
     }
 }
