@@ -6,14 +6,15 @@ on:
       crate-name:
         required: true
         type: string
-    secrets:
-      CARGO_REGISTRY_TOKEN:
-        required: true
+
+permissions:
+  contents: read
 
 concurrency:
   group: publish-rust
 
 env:
+  CRATE_NAME: ${{ inputs.crate-name }}
   RUST_BACKTRACE: 1
   CARGO_TERM_COLOR: always
   # The below settings are based on advice from:
@@ -22,90 +23,167 @@ env:
   CARGO_PROFILE_TEST_DEBUG: 0
 
 jobs:
+  # Cargo builds the crate during verification. Keep that build in a separate job
+  # because every step in the publish job can request an OIDC token.
+  verify-package:
+    name: Verify package
+    runs-on: ubuntu-latest
+    needs:
+      - should-publish
+      - pre-publish-checks
+    if: needs.should-publish.outputs.is_new_version == 'yes' && github.ref == 'refs/heads/main'
+    steps:
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          toolchain: stable
+          rustflags: ""
+          cache: false
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Verify package
+        working-directory: ${{ runner.temp }}
+        run: cargo +stable publish --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" -p "$CRATE_NAME" --dry-run --locked
+
+  # Tag before publishing so a failed tag creation cannot leave a published
+  # version without a tag. When this job reruns after a failed upload, reuse
+  # the tag only if it points directly to this run's commit.
   tag:
     name: Tag the version
     runs-on: ubuntu-latest
     needs:
       - should-publish
-      - pre-publish-checks
-    if: needs.should-publish.outputs.is_new_version == 'yes' && github.ref == 'refs/heads/main'
+      - verify-package
+    if: github.ref == 'refs/heads/main'
     permissions:
-      contents: write     # Required to push the release tag.
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-        with:
-          persist-credentials: true
-
-      - name: Install rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          cache: false
-
-      - name: Tag the version
+      # Keep repository code out of the job with Git write access.
+      - name: Create or verify release tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.should-publish.outputs.version }}
         run: |
-          set -euxo pipefail
-          CURRENT_VERSION="$(.github/workflows/get_current_crate_version.sh ${{ inputs.crate-name }})"
-          export CURRENT_VERSION
-          git tag "${{ inputs.crate-name }}-v$CURRENT_VERSION"
-          git push origin "${{ inputs.crate-name }}-v$CURRENT_VERSION"
+          set -euo pipefail
+
+          if [[ ! "$CRATE_NAME" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
+            echo "Invalid crate name: $CRATE_NAME" >&2
+            exit 1
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$ ]]; then
+            echo "Invalid release version: $VERSION" >&2
+            exit 1
+          fi
+          tag_name="$CRATE_NAME-v$VERSION"
+          tag_ref="refs/tags/$tag_name"
+          # Git rejects some valid version suffixes, such as `-rc.lock`.
+          git check-ref-format "$tag_ref"
+
+          # GitHub also returns prefix matches, so a search for trustfall-v0.8.1
+          # can return trustfall-v0.8.10.
+          get_tag_target() {
+            gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag_name" |
+              jq -r --arg ref "$tag_ref" '.[] | select(.ref == $ref) | "\(.object.type) \(.object.sha)"'
+          }
+
+          target="$(get_tag_target)"
+          if [[ -z "$target" ]]; then
+            # Check that main still points to this commit before creating a tag.
+            # An existing tag still identifies its release if main has advanced.
+            tip="$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq '.object.sha')"
+            if [[ "$tip" != "$GITHUB_SHA" ]]; then
+              echo "main moved from $GITHUB_SHA to $tip before tagging" >&2
+              exit 1
+            fi
+
+            # GitHub may have created the tag even if the request failed locally.
+            if ! gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+                -f "ref=$tag_ref" -f "sha=$GITHUB_SHA" --silent; then
+              echo "Tag creation request failed. Checking the tag on GitHub." >&2
+            fi
+            target="$(get_tag_target)"
+          fi
+
+          if [[ "$target" != "commit $GITHUB_SHA" ]]; then
+            echo "Expected $tag_ref to point to commit $GITHUB_SHA, found ${target:-no tag}" >&2
+            exit 1
+          fi
 
   publish:
     name: Publish to crates.io
     runs-on: ubuntu-latest
     needs:
-      - should-publish
       - tag
-      - pre-publish-checks
-    if: needs.should-publish.outputs.is_new_version == 'yes' && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main'
     permissions:
       contents: read
       id-token: write     # Required for OIDC token exchange (Trusted Publishing)
     steps:
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          toolchain: stable
+          rustflags: ""
+          cache: false
+
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Install rust
-        uses: actions-rust-lang/setup-rust-toolchain@v2
-        with:
-          cache: false
-
       # For Trusted Publishing:
       # https://crates.io/docs/trusted-publishing
-      - uses: rust-lang/crates-io-auth-action@v1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
         id: auth
 
       - name: Publish
+        # Cargo searches for configuration from its working directory. Run outside
+        # the checkout so its .cargo/config and .cargo/config.toml cannot select
+        # a registry or credential provider while Cargo has the token.
+        working-directory: ${{ runner.temp }}
         env:
           CARGO_REGISTRY_TOKEN: "${{ steps.auth.outputs.token }}"
-        run: cargo publish -p "${{ inputs.crate-name }}"
+        run: cargo +stable publish --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" -p "$CRATE_NAME" --no-verify --locked
 
   should-publish:
     name: Did version change
     runs-on: ubuntu-latest
     outputs:
       is_new_version: "${{ steps.check.outputs.is_new_version }}"
+      version: ${{ steps.check.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Enforce the build-script policy
         run: python3 .github/scripts/check_build_scripts.py
 
+      - name: Install Rust
+        uses: actions-rust-lang/setup-rust-toolchain@3f76200202540b8520e0c156f4476e06c333d410 # v2.0.2
+        with:
+          toolchain: stable
+          rustflags: ""
+          cache: false
+
       - id: check
         run: |
           set +e
-          .github/workflows/is_crate_version_already_uploaded.sh ${{ inputs.crate-name }}
+          CURRENT_VERSION="$(.github/workflows/is_crate_version_already_uploaded.sh "$CRATE_NAME")"
           export EXIT_CODE="$?"
           set -e
           if [[ "$EXIT_CODE" == "7" ]]; then
             echo 'is_new_version=no' >> "$GITHUB_OUTPUT"
           elif [[ "$EXIT_CODE" == "0" ]]; then
             echo 'is_new_version=yes' >> "$GITHUB_OUTPUT"
+            echo "version=$CURRENT_VERSION" >> "$GITHUB_OUTPUT"
           else
-            # Unexpected outcome, indicates a bug.
+            # The lookup failed, so we cannot tell whether to publish.
             exit "$EXIT_CODE"
           fi
 
@@ -117,9 +195,11 @@ jobs:
     if: needs.should-publish.outputs.is_new_version == 'yes'
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Check semver
-        uses: obi1kenobi/cargo-semver-checks-action@v2
+        uses: obi1kenobi/cargo-semver-checks-action@ca1782ea2c032f531b2c3fc696c447fa4962536d # v2.10
         with:
           package: "${{ inputs.crate-name }}"
