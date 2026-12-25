@@ -19,11 +19,17 @@ CURRENT_VERSION="$(.github/workflows/get_current_crate_version.sh "$CRATE_NAME")
     (echo >&2 "No crate named $CRATE_NAME found in workspace."; exit 1)
 echo >&2 "Crate $CRATE_NAME current version: $CURRENT_VERSION"
 
-CRATES_IO_RESPONSE="$(\
-    curl \
+# Report the version on stdout so the tagging job can use it without a checkout.
+# The exit status tells the caller whether the version is new.
+echo "$CURRENT_VERSION"
+
+# Callers interpret exit status 7 as "already published". Since `curl` uses 7
+# for connection failures, report request failures as 1.
+CRATES_IO_RESPONSE="$(
+    curl --silent --show-error \
         -A "trustfall is_version_already_uploaded.sh (https://github.com/obi1kenobi/trustfall/)" \
-        "https://crates.io/api/v1/crates/$CRATE_NAME" 2>/dev/null \
-)"
+        "https://crates.io/api/v1/crates/$CRATE_NAME"
+)" || exit 1
 if [[ "$CRATES_IO_RESPONSE" == '{"errors":[{"detail":"Not Found"}]}' ]]; then
     echo >&2 "This crate was not previously published on crates.io"
     exit 0
