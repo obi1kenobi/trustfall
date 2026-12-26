@@ -311,13 +311,13 @@ impl From<String> for FieldValue {
 
 impl From<&String> for FieldValue {
     fn from(v: &String) -> Self {
-        Self::String(v.clone().into())
+        Self::from(v.as_str())
     }
 }
 
 impl From<&str> for FieldValue {
     fn from(v: &str) -> Self {
-        Self::from(v.to_owned())
+        Self::String(v.into())
     }
 }
 
