@@ -249,7 +249,9 @@ impl<'de> de::Deserializer<'de> for FieldValueDeserializer {
             FieldValue::String(v) => visitor.visit_str(&v),
             FieldValue::Boolean(v) => visitor.visit_bool(v),
             FieldValue::Enum(_) => todo!(),
-            FieldValue::List(v) => visitor.visit_seq(v.to_vec().into_deserializer()),
+            FieldValue::List(v) => {
+                visitor.visit_seq(de::value::SeqDeserializer::new(v.iter().cloned()))
+            }
         }
     }
 
