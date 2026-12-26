@@ -218,6 +218,8 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
             context
         }));
     }
+
+    #[cfg(debug_assertions)]
     let expected_output_names: BTreeSet<_> = query.indexed_query.outputs.keys().cloned().collect();
     carrier.query = Some(query);
 
@@ -236,6 +238,7 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
             assert!(existing.is_none());
         }
 
+        #[cfg(debug_assertions)]
         debug_assert_eq!(expected_output_names, output.keys().cloned().collect());
 
         output
