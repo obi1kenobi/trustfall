@@ -833,10 +833,8 @@ pub(super) fn compute_context_field_with_separate_value<
 
     if let Some(vertex) = component.vertices.get(&vertex_id) {
         let moved_iterator = iterator.map(move |mut context| {
-            let active_vertex = context.active_vertex.clone();
-            let new_vertex = context.vertices[&vertex_id].clone();
-            context.suspended_vertices.push(active_vertex);
-            context.move_to_vertex(new_vertex)
+            context.suspended_vertices.push(context.active_vertex.take());
+            context.activate_vertex(&vertex_id)
         });
 
         let type_name = &vertex.type_name;
