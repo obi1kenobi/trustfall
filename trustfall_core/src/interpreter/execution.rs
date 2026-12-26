@@ -410,16 +410,16 @@ fn collect_fold_elements<'query, Vertex: Clone + Debug + 'query>(
     }
 }
 
-/// Whether this fold or any descendant produces an output.
+/// Whether this component or any nested fold produces an output.
 ///
 /// Property outputs are stored in `component.outputs`, while outputs of transformations
 /// such as count are stored in `fold_specific_outputs`. Ordinary edges stay within
-/// a component; only folds introduce child components. Checking both maps and recursing
-/// into child folds therefore covers every output in this fold's subtree.
-fn fold_has_outputs(fold: &IRFold) -> bool {
-    !fold.component.outputs.is_empty()
-        || !fold.fold_specific_outputs.is_empty()
-        || fold.component.folds.values().any(|child| fold_has_outputs(child))
+/// a component; only folds introduce child components.
+fn component_has_outputs(component: &IRQueryComponent) -> bool {
+    !component.outputs.is_empty()
+        || component.folds.values().any(|fold| {
+            !fold.fold_specific_outputs.is_empty() || component_has_outputs(&fold.component)
+        })
 }
 
 #[allow(unused_variables)]
@@ -509,6 +509,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     let fold_component = fold.component.clone();
     let fold_eid = fold.eid;
     let max_fold_size = get_max_fold_count_limit(carrier, fold.as_ref());
+    let has_element_outputs = component_has_outputs(&fold_component);
 
     // Queries that do not observe the fold count nor any fold contents may be able to
     // be optimized by only partially expanding the fold, just enough to check any filters
@@ -521,7 +522,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             // Descendant outputs contribute one entry per element of every enclosing fold.
             // Stopping early would incorrectly truncate those output lists
             // even if this component has no outputs of its own.
-            let has_outputs_in_fold = fold_has_outputs(&fold);
+            let has_outputs_in_fold = has_element_outputs || !fold.fold_specific_outputs.is_empty();
 
             // A tag on this fold's count is defined in `parent_component`, outside the fold's
             // body. Tags are consumed only by filters, so every legal use is in one of three places:
@@ -649,6 +650,13 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             ctx.folded_values
                 .insert_or_error((fold_eid, output_name.clone()), value)
                 .expect("this fold output was already computed");
+        }
+
+        // Any fold-specific outputs for this fold were handled above.
+        // Only property outputs and outputs from nested folds need
+        // one list entry per element of this fold.
+        if !has_element_outputs {
+            return ctx;
         }
 
         // Prepare empty vectors for all the outputs from this @fold component.
