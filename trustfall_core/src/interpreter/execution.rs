@@ -187,14 +187,12 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
     let mut query = carrier.query.take().expect("query was not returned");
 
     let root_component = query.indexed_query.ir_query.root_component.clone();
-    let mut output_names: Vec<Arc<str>> =
-        query.indexed_query.ir_query.root_component.outputs.keys().cloned().collect();
-    output_names.sort_unstable(); // to ensure deterministic resolve_property() ordering
-
+    let output_names: Vec<_> = root_component.outputs.keys().cloned().collect();
     let mut output_iterator = iterator;
 
-    for output_name in output_names.iter() {
-        let context_field = &root_component.outputs[output_name];
+    // `BTreeMap` visits values in key order, so calls to `resolve_property()`
+    // follow the same deterministic order as `output_names`.
+    for context_field in root_component.outputs.values() {
         let vertex_id = context_field.vertex_id;
 
         let moved_iterator = Box::new(output_iterator.map(move |context| {
@@ -623,8 +621,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     }
 
     // Compute the outputs from this fold.
-    let mut output_names: Vec<Arc<str>> = fold.component.outputs.keys().cloned().collect();
-    output_names.sort_unstable(); // to ensure deterministic resolve_property() ordering
+    let output_names: Vec<_> = fold.component.outputs.keys().cloned().collect();
 
     let cloned_adapter = adapter.clone();
     let mut cloned_carrier = carrier.clone();
@@ -685,11 +682,11 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
                 fold_elements.as_ref().expect("fold did not contain elements").clone().into_iter(),
             );
-            for output_name in output_names.iter() {
+            // As at the query root, resolve properties in `output_names` order.
+            for context_field in fold.component.outputs.values() {
                 // This is a slimmed-down version of computing a context field:
                 // - it does not restore the prior active vertex after getting each value
                 // - it already knows that the context field is guaranteed to exist
-                let context_field = &fold.component.outputs[output_name.as_ref()];
                 let vertex_id = context_field.vertex_id;
                 let moved_iterator = Box::new(output_iterator.map(move |context| {
                     let new_vertex = context.vertices[&vertex_id].clone();
