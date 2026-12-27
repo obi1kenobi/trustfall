@@ -66,17 +66,7 @@ impl<'a> BasicAdapter<'a> for FeedAdapter<'a> {
         match type_name {
             "Feed" => match property_name {
                 "id" => property(contexts, field_property!(as_feed, id)),
-                "updated" => property(
-                    contexts,
-                    field_property!(as_feed, updated, { updated.map(|t| t.timestamp()).into() }),
-                ),
                 "language" => property(contexts, field_property!(as_feed, language)),
-                "published" => property(
-                    contexts,
-                    field_property!(as_feed, published, {
-                        published.map(|t| t.timestamp()).into()
-                    }),
-                ),
                 "ttl" => property(contexts, field_property!(as_feed, ttl)),
                 "feed_type" => property(
                     contexts,
@@ -107,18 +97,6 @@ impl<'a> BasicAdapter<'a> for FeedAdapter<'a> {
             "FeedEntry" => match property_name {
                 "id" => property(contexts, field_property!(as_feed_entry, id)),
                 "source" => property(contexts, field_property!(as_feed_entry, source)),
-                "updated" => property(
-                    contexts,
-                    field_property!(as_feed_entry, updated, {
-                        updated.map(|t| t.timestamp()).into()
-                    }),
-                ),
-                "published" => property(
-                    contexts,
-                    field_property!(as_feed_entry, published, {
-                        published.map(|t| t.timestamp()).into()
-                    }),
-                ),
                 _ => unreachable!("type {type_name} property {property_name} not found"),
             },
             "FeedContent" => match property_name {
@@ -168,6 +146,7 @@ impl<'a> BasicAdapter<'a> for FeedAdapter<'a> {
                 }
                 "rights" => neighbors(contexts, iterable!(as_feed, rights, Vertex::FeedText)),
                 "icon" => neighbors(contexts, iterable!(as_feed, icon, Vertex::ChannelImage)),
+                "logo" => neighbors(contexts, iterable!(as_feed, logo, Vertex::ChannelImage)),
                 "links" => neighbors(contexts, iterable!(as_feed, links, Vertex::FeedLink)),
                 "entries" => neighbors(contexts, iterable!(as_feed, entries, Vertex::FeedEntry)),
                 _ => unreachable!("type {type_name} edge {edge_name} not found"),
