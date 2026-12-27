@@ -320,8 +320,8 @@ impl TryFrom<&Positioned<Directive>> for TransformDirective {
             )
         })?;
 
-        let transform_argument: Arc<str> = match &transform_argument_node.node {
-            Value::String(s) => s.to_owned().into(),
+        let transform_argument = match &transform_argument_node.node {
+            Value::String(s) => s.as_str(),
             _ => {
                 return Err(ParseError::InappropriateTypeForDirectiveArgument(
                     "@transform".to_owned(),
@@ -331,7 +331,7 @@ impl TryFrom<&Positioned<Directive>> for TransformDirective {
             }
         };
 
-        let kind = match transform_argument.as_ref() {
+        let kind = match transform_argument {
             "count" => TransformationKind::Count,
             _ => {
                 return Err(ParseError::UnsupportedTransformOperator(
