@@ -920,29 +920,105 @@ pub(super) fn compute_local_field_with_separate_value<'query, AdapterT: Adapter<
     context_and_value_iterator
 }
 
+/// Progress through a neighbor iterator between calls to [`EdgeExpander::next()`].
+enum ExpansionState {
+    /// Before the first poll for an ordinary edge.
+    /// `is_optional` records whether this edge has `@optional`.
+    FirstOrdinary { is_optional: bool },
+
+    /// Before the first poll for one step of `@recurse`.
+    FirstRecursive,
+
+    /// The most recent poll yielded a neighbor, possibly the last one.
+    AfterFirst,
+
+    /// The neighbor iterator has returned `None`.
+    Ended,
+}
+
+/// Expands an edge from one source context. Only the first call to `next()`
+/// needs to distinguish an ordinary edge from a recursive step.
 struct EdgeExpander<'query, Vertex: Clone + Debug + 'query> {
-    context: DataContext<Vertex>,
+    /// Initially holds the source context, even if it has no active vertex.
+    ///
+    /// In [`ExpansionState::AfterFirst`], this field is `None` if the neighbor
+    /// iterator's `size_hint()` ruled out further neighbors. Otherwise it holds
+    /// the original source for an ordinary edge or, for `@recurse`, a base
+    /// with neither an active vertex nor piggybacked ancestors.
+    ///
+    /// In [`ExpansionState::Ended`], this field is always `None`.
+    context: Option<DataContext<Vertex>>,
+
     neighbors: VertexIterator<'query, Vertex>,
-    is_optional_edge: bool,
-    has_neighbors: bool,
-    neighbors_ended: bool,
-    ended: bool,
+    state: ExpansionState,
 }
 
 impl<'query, Vertex: Clone + Debug + 'query> EdgeExpander<'query, Vertex> {
-    pub fn new(
+    fn ordinary(
         context: DataContext<Vertex>,
         neighbors: VertexIterator<'query, Vertex>,
-        is_optional_edge: bool,
-    ) -> EdgeExpander<'query, Vertex> {
-        EdgeExpander {
-            context,
+        is_optional: bool,
+    ) -> Self {
+        Self {
+            context: Some(context),
             neighbors,
-            is_optional_edge,
-            has_neighbors: false,
-            neighbors_ended: false,
-            ended: false,
+            state: ExpansionState::FirstOrdinary { is_optional },
         }
+    }
+
+    fn recursive(context: DataContext<Vertex>, neighbors: VertexIterator<'query, Vertex>) -> Self {
+        Self { context: Some(context), neighbors, state: ExpansionState::FirstRecursive }
+    }
+
+    /// Enters [`ExpansionState::Ended`] when the neighbor iterator first returns `None`.
+    ///
+    /// Can return `Some` only in some cases where the iterator never yielded a neighbor.
+    /// For example, `@optional` preserves the row with a missing vertex when there
+    /// are no neighbors. If neighbors exist but filters reject them all, the row
+    /// is dropped.
+    fn finish(&mut self) -> Option<DataContext<Vertex>> {
+        let context = self.context.take();
+        match std::mem::replace(&mut self.state, ExpansionState::Ended) {
+            ExpansionState::FirstOrdinary { is_optional } => {
+                let context = context.expect("missing edge source");
+
+                // A missing vertex from an earlier `@optional` propagates through
+                // required edges too. If the source vertex exists, this edge
+                // must itself be optional to preserve the row.
+                if context.active_vertex.is_none() || is_optional {
+                    Some(context.move_to_vertex(None))
+                } else {
+                    None
+                }
+            }
+            // `@recurse` includes the source even when it has no neighbors.
+            // Preserve any suspended vertex and attached ancestors for
+            // `post_process_recursive_expansion()`.
+            ExpansionState::FirstRecursive => context,
+            ExpansionState::AfterFirst | ExpansionState::Ended => None,
+        }
+    }
+
+    fn first_recursive_neighbor(
+        &mut self,
+        vertex: Vertex,
+        is_known_last: bool,
+    ) -> DataContext<Vertex> {
+        let context = self.context.take().expect("missing recursive edge source");
+
+        // `@recurse` includes the source, so even a sole neighbor needs its own
+        // context. Only the first neighbor carries the suspended source.
+        if !is_known_last {
+            // Later neighbors supply their own vertices. Splitting leaves any
+            // ancestors attached to the source so we emit them only once.
+            self.context = Some(context.split_and_move_to_vertex(None));
+        }
+
+        // After the final step, `post_process_recursive_expansion()` yields
+        // any attached ancestors, then the source, then this neighbor.
+        let mut neighbor_context = context.split_and_move_to_vertex(Some(vertex));
+        neighbor_context.piggyback = Some(vec![context.ensure_suspended()]);
+        neighbor_context
     }
 }
 
@@ -950,40 +1026,41 @@ impl<'query, Vertex: Clone + Debug + 'query> Iterator for EdgeExpander<'query, V
     type Item = DataContext<Vertex>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        if self.ended {
+        if matches!(self.state, ExpansionState::Ended) {
             return None;
         }
 
-        if !self.neighbors_ended {
-            let neighbor = self.neighbors.next();
-            if neighbor.is_some() {
-                self.has_neighbors = true;
-                return Some(self.context.split_and_move_to_vertex(neighbor));
-            } else {
-                self.neighbors_ended = true;
+        let Some(vertex) = self.neighbors.next() else {
+            return self.finish();
+        };
+
+        // A zero upper bound identifies the last neighbor without reading ahead.
+        // The adapter can observe the call to `neighbors.next()` that returns `None`.
+        // We still make that call if the caller asks for another result.
+        let is_known_last = self.neighbors.size_hint().1 == Some(0);
+        let context =
+            self.context.as_ref().expect("neighbor iterator exceeded its size_hint() upper bound");
+        if !matches!(self.state, ExpansionState::AfterFirst) {
+            // If the source has no active vertex, `resolve_neighbors()` must
+            // supply an empty neighbor iterator. Check on the first neighbor
+            // because the base for recursive siblings has no active vertex by design.
+            assert!(context.active_vertex.is_some());
+
+            let first = std::mem::replace(&mut self.state, ExpansionState::AfterFirst);
+            if matches!(first, ExpansionState::FirstRecursive) {
+                return Some(self.first_recursive_neighbor(vertex, is_known_last));
             }
         }
 
-        assert!(self.neighbors_ended);
-        self.ended = true;
-
-        // If there's no current vertex, there couldn't possibly be neighbors.
-        // If this assertion trips, the adapter's resolve_neighbors() implementation illegally
-        // returned neighbors for a non-existent vertex.
-        if self.context.active_vertex.is_none() {
-            assert!(!self.has_neighbors);
-        }
-
-        // If the current vertex is None, that means that a prior edge was optional and missing.
-        // In that case, we couldn't possibly have found any neighbors here, but the optional-ness
-        // of that prior edge means we have to return a context with no active vertex.
-        //
-        // The other case where we have to return a context with no active vertex is when
-        // we have a current vertex, but the edge we're traversing is optional and does not exist.
-        if self.context.active_vertex.is_none() || (!self.has_neighbors && self.is_optional_edge) {
-            Some(self.context.split_and_move_to_vertex(None))
+        // Moving avoids cloning but preserves any piggybacked ancestors.
+        // `post_process_recursive_expansion()` unpacks them before ordinary
+        // edges can see them. The base for recursive siblings was created
+        // without them.
+        if is_known_last {
+            let base = self.context.take().expect("missing neighbor base");
+            Some(base.move_to_vertex(Some(vertex)))
         } else {
-            None
+            Some(context.split_and_move_to_vertex(Some(vertex)))
         }
     }
 }
@@ -1065,7 +1142,7 @@ fn expand_non_recursive_edge<'query, AdapterT: Adapter<'query>>(
     carrier.query = Some(resolve_info.into_inner());
 
     Box::new(edge_iterator.flat_map(move |(context, neighbor_iterator)| {
-        EdgeExpander::new(context, neighbor_iterator, is_optional)
+        EdgeExpander::ordinary(context, neighbor_iterator, is_optional)
     }))
 }
 
@@ -1200,80 +1277,9 @@ fn perform_one_recursive_edge_expansion<'query, AdapterT: Adapter<'query>>(
     );
     carrier.query = Some(resolve_info.into_inner());
 
-    let result_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(edge_iterator.flat_map(move |(context, neighbor_iterator)| {
-            RecursiveEdgeExpander::new(context, neighbor_iterator)
-        }));
-
-    result_iterator
-}
-
-struct RecursiveEdgeExpander<'query, Vertex: Clone + Debug + 'query> {
-    context: Option<DataContext<Vertex>>,
-    neighbor_base: Option<DataContext<Vertex>>,
-    neighbors: VertexIterator<'query, Vertex>,
-    has_neighbors: bool,
-    neighbors_ended: bool,
-}
-
-impl<'query, Vertex: Clone + Debug + 'query> RecursiveEdgeExpander<'query, Vertex> {
-    pub fn new(
-        context: DataContext<Vertex>,
-        neighbors: VertexIterator<'query, Vertex>,
-    ) -> RecursiveEdgeExpander<'query, Vertex> {
-        RecursiveEdgeExpander {
-            context: Some(context),
-            neighbor_base: None,
-            neighbors,
-            has_neighbors: false,
-            neighbors_ended: false,
-        }
-    }
-}
-
-impl<'query, Vertex: Clone + Debug + 'query> Iterator for RecursiveEdgeExpander<'query, Vertex> {
-    type Item = DataContext<Vertex>;
-
-    fn next(&mut self) -> Option<Self::Item> {
-        if !self.neighbors_ended {
-            let neighbor = self.neighbors.next();
-
-            if let Some(vertex) = neighbor {
-                if let Some(context) = self.context.take() {
-                    // Prep a neighbor base context for future use, since we're moving
-                    // the "self" context out.
-                    self.neighbor_base = Some(context.split_and_move_to_vertex(None));
-
-                    // Attach the "self" context as a piggyback rider on the neighbor.
-                    let mut neighbor_context = context.split_and_move_to_vertex(Some(vertex));
-                    neighbor_context
-                        .piggyback
-                        .get_or_insert_with(Default::default)
-                        .push(context.ensure_suspended());
-                    return Some(neighbor_context);
-                } else {
-                    // The "self" vertex has already been moved out, so use the neighbor base context
-                    // as the starting point for constructing a new context.
-                    return Some(
-                        self.neighbor_base.as_ref().unwrap().split_and_move_to_vertex(Some(vertex)),
-                    );
-                }
-            } else {
-                self.neighbors_ended = true;
-
-                // If there's no current vertex, there couldn't possibly be neighbors.
-                // If this assertion trips, the adapter's resolve_neighbors() implementation
-                // illegally returned neighbors for a non-existent vertex.
-                if let Some(context) = &self.context
-                    && context.active_vertex.is_none()
-                {
-                    assert!(!self.has_neighbors);
-                }
-            }
-        }
-
-        self.context.take()
-    }
+    Box::new(edge_iterator.flat_map(|(context, neighbor_iterator)| {
+        EdgeExpander::recursive(context, neighbor_iterator)
+    }))
 }
 
 fn unpack_piggyback<Vertex: Debug + Clone>(
