@@ -195,7 +195,7 @@ fn parse_operation_definition(
 fn make_directives(
     directives: &[Positioned<Directive>],
 ) -> Result<Vec<ParsedDirective>, ParseError> {
-    let mut parsed_directives = vec![];
+    let mut parsed_directives = Vec::with_capacity(directives.len());
 
     for directive in directives {
         match directive.node.name.node.as_str() {
@@ -239,9 +239,10 @@ fn make_directives(
     Ok(parsed_directives)
 }
 
-fn make_field_node(field: &Positioned<Field>) -> Result<FieldNode, ParseError> {
-    let name = &field.node.name.node;
-    let alias = field.node.alias.as_ref().map(|x| &x.node);
+fn make_field(field: &Positioned<Field>) -> Result<(FieldConnection, FieldNode), ParseError> {
+    // Check the connection first so errors in this field's arguments and directives
+    // take precedence over errors in its selection set.
+    let connection = make_field_connection(field)?;
 
     let fragment_spread = field
         .node
@@ -320,7 +321,7 @@ fn make_field_node(field: &Positioned<Field>) -> Result<FieldNode, ParseError> {
         None
     };
 
-    let mut connections: Vec<(FieldConnection, FieldNode)> = vec![];
+    let mut connections = Vec::with_capacity(field_selections.node.items.len());
     for selection in field_selections.node.items.iter() {
         match &selection.node {
             Selection::FragmentSpread(_) => {
@@ -333,24 +334,23 @@ fn make_field_node(field: &Positioned<Field>) -> Result<FieldNode, ParseError> {
                 return Err(ParseError::NestedTypeCoercion(selection.pos));
             }
             Selection::Field(f) => {
-                let edge = make_field_connection(f)?;
-                let vertex = make_field_node(f)?;
-                connections.push((edge, vertex));
+                connections.push(make_field(f)?);
             }
         }
     }
 
-    Ok(FieldNode {
+    let node = FieldNode {
         position: field.pos,
-        name: name.as_ref().to_owned().into(),
-        alias: alias.map(|x| x.as_ref().to_owned().into()),
-        coerced_to: coerced_to.map(|x| x.as_ref().to_owned().into()),
+        name: connection.name.clone(),
+        alias: connection.alias.clone(),
+        coerced_to: coerced_to.map(|x| x.as_str().into()),
         filter,
         transform_group,
         output,
         tag,
         connections,
-    })
+    };
+    Ok((connection, node))
 }
 
 fn make_field_connection(field: &Positioned<Field>) -> Result<FieldConnection, ParseError> {
@@ -519,12 +519,10 @@ pub fn parse_document(document: &ExecutableDocument) -> Result<Query, ParseError
         ));
     }
 
-    let root_connection = make_field_connection(query_root)?;
+    let (root_connection, root_field) = make_field(query_root)?;
     assert!(root_connection.optional.is_none());
     assert!(root_connection.recurse.is_none());
     assert!(root_connection.fold.is_none());
-
-    let root_field = make_field_node(query_root)?;
 
     Ok(Query { root_connection, root_field })
 }
