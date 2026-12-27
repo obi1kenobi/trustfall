@@ -252,7 +252,7 @@ impl TryFrom<&Positioned<Directive>> for OutputDirective {
 
         let output_argument: Option<Arc<str>> = match parsed_output_argument {
             None => None,
-            Some(s) => Some(s?.to_owned().into()),
+            Some(s) => Some(s?.as_str().into()),
         };
 
         if let Some(output_name) = output_argument.as_ref() {
@@ -400,7 +400,7 @@ impl TryFrom<&Positioned<Directive>> for TagDirective {
 
         let tag_argument: Option<Arc<str>> = match parsed_tag_argument {
             None => None,
-            Some(s) => Some(s?.to_owned().into()),
+            Some(s) => Some(s?.as_str().into()),
         };
 
         if let Some(tag_name) = tag_argument.as_ref() {

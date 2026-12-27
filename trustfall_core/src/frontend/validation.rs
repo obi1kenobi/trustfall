@@ -51,10 +51,8 @@ fn validate_field<'a>(
     }
 
     let old_path_length = path.len();
-    let field_def = schema
-        .fields
-        .get(&(Arc::from(parent_type_name.to_string()), Arc::from(node.name.to_string())))
-        .ok_or_else(|| {
+    let field_def =
+        schema.fields.get(&(Arc::from(parent_type_name), node.name.clone())).ok_or_else(|| {
             path.push(&node.name);
             FrontendError::ValidationError(ValidationError::NonExistentPath(
                 path.iter().map(|x| x.to_string()).collect(),
