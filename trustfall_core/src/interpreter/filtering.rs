@@ -229,11 +229,10 @@ fn apply_unary_filter<
     FilterFn: Fn(&FieldValue) -> bool + 'query,
 >(
     filter_op: FilterFn,
-    iterator: ContextIterator<'query, Vertex>,
+    iterator: ContextOutcomeIterator<'query, Vertex, FieldValue>,
 ) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.filter_map(move |mut context| {
-        let last_value = context.values.pop().expect("no value present");
-        (context.within_nonexistent_optional() || filter_op(&last_value)).then_some(context)
+    Box::new(iterator.filter_map(move |(context, value)| {
+        (context.within_nonexistent_optional() || filter_op(&value)).then_some(context)
     }))
 }
 
@@ -242,31 +241,21 @@ fn is_null(value: &FieldValue) -> bool {
     matches!(value, FieldValue::Null)
 }
 
-fn attempt_apply_unary_filter<'query, Vertex: Debug + Clone + 'query>(
-    filter: &Operation<(), &Argument>,
-    iterator: ContextIterator<'query, Vertex>,
-) -> Result<ContextIterator<'query, Vertex>, ContextIterator<'query, Vertex>> {
-    match filter {
-        Operation::IsNull(_) => Ok(apply_unary_filter(is_null, iterator)),
-        Operation::IsNotNull(_) => Ok(apply_unary_filter(|v| !is_null(v), iterator)),
-        _ => Err(iterator),
-    }
-}
-
 pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     current_vid: Vid,
     filter: &Operation<(), &Argument>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
+    iterator: ContextOutcomeIterator<'query, AdapterT::Vertex, FieldValue>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
     // If the filter operator is unary, we don't need to evaluate any arguments.
     // Short-circuit it here.
-    let iterator = match attempt_apply_unary_filter(filter, iterator) {
-        Ok(output) => return output,
-        Err(iterator) => iterator,
-    };
+    match filter {
+        Operation::IsNull(_) => return apply_unary_filter(is_null, iterator),
+        Operation::IsNotNull(_) => return apply_unary_filter(|v| !is_null(v), iterator),
+        _ => {}
+    }
 
     // TODO: implement more efficient filtering with:
     //       - type awareness: we know the type of the field being filtered,
@@ -275,18 +264,29 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
     //         due to expansion rules, so keep the previous regex around and reuse if possible
     //         instead of rebuilding
     //       - turn "in_collection" filter arguments into sets if possible
-    match filter.right() {
+    let tag = match filter.right() {
         Some(Argument::Variable(var)) => {
             let query_arguments =
                 &carrier.query.as_ref().expect("query was not returned").arguments;
             let right_value = query_arguments[var.variable_name.as_ref()].to_owned();
-            apply_filter_with_static_argument_value(filter, right_value, iterator)
+            return apply_filter_with_static_argument_value(filter, right_value, iterator);
         }
-        Some(Argument::Tag(FieldRef::ContextField(context_field))) => {
+        Some(Argument::Tag(tag)) => tag,
+        None => unreachable!("unhandled unary filter: {filter:?}"),
+    };
+
+    // Tag resolvers take only contexts. Keep each left operand in its context
+    // until the corresponding tag value is available.
+    let iterator = Box::new(iterator.map(|(mut context, left_value)| {
+        context.values.push(left_value);
+        context
+    }));
+    let argument_value_iterator: ContextOutcomeIterator<'_, _, _> = match tag {
+        FieldRef::ContextField(context_field) => {
             // TODO: Benchmark if it would be faster to duplicate the filtering code to special-case
             //       the situation when the tag is always known to exist, so we don't have to unwrap
             //       a TaggedValue enum, because we know it would be TaggedValue::Some.
-            let argument_value_iterator = if context_field.vertex_id == current_vid {
+            if context_field.vertex_id == current_vid {
                 // This tag is from the vertex we're currently filtering. That means the field
                 // whose value we want to get is actually local, so there's no need to compute it
                 // using the more expensive approach we use for non-local fields.
@@ -313,31 +313,27 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
                     context_field,
                     iterator,
                 )
-            };
-            apply_filter_with_tagged_argument_value(filter, argument_value_iterator)
+            }
         }
-        Some(Argument::Tag(field_ref @ FieldRef::FoldSpecificField(fold_field))) => {
-            let argument_value_iterator = if component.folds.contains_key(&fold_field.fold_eid) {
-                compute_fold_specific_field_with_separate_value(
+        FieldRef::FoldSpecificField(fold_field) => {
+            if component.folds.contains_key(&fold_field.fold_eid) {
+                Box::new(compute_fold_specific_field_with_separate_value(
                     fold_field.fold_eid,
                     &fold_field.kind,
                     iterator,
-                )
+                ))
             } else {
                 // This value represents an imported tag value from an outer component.
                 // Grab its value from the context itself.
-                let cloned_ref = field_ref.clone();
+                let cloned_ref = tag.clone();
                 Box::new(iterator.map(move |ctx| {
                     let right_value = ctx.imported_tags[&cloned_ref].clone();
                     (ctx, right_value)
                 }))
-            };
-            apply_filter_with_tagged_argument_value(filter, argument_value_iterator)
+            }
         }
-        None => unreachable!(
-            "no argument present for filter, but not handled in unary filters fn: {filter:?}"
-        ),
-    }
+    };
+    apply_filter_with_tagged_argument_value(filter, argument_value_iterator)
 }
 
 macro_rules! not {
@@ -354,10 +350,9 @@ fn apply_filter_op_with_static_argument<
 >(
     right_value: RightValue,
     filter_op: FilterFn,
-    iterator: ContextIterator<'query, Vertex>,
+    iterator: ContextOutcomeIterator<'query, Vertex, FieldValue>,
 ) -> ContextIterator<'query, Vertex> {
-    Box::new(iterator.filter_map(move |mut ctx| {
-        let left_value = ctx.values.pop().expect("no value present");
+    Box::new(iterator.filter_map(move |(ctx, left_value)| {
         apply_filter_op(ctx, &filter_op, &left_value, &right_value)
     }))
 }
@@ -403,7 +398,7 @@ fn apply_filter_op<
 fn apply_filter_with_static_argument_value<'query, Vertex: Debug + Clone + 'query>(
     filter: &Operation<(), &Argument>,
     right_value: FieldValue,
-    iterator: ContextIterator<'query, Vertex>,
+    iterator: ContextOutcomeIterator<'query, Vertex, FieldValue>,
 ) -> ContextIterator<'query, Vertex> {
     match filter {
         Operation::Equals(_, _) => {
