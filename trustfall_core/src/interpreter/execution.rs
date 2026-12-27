@@ -768,8 +768,14 @@ fn apply_local_field_filter<'query, AdapterT: Adapter<'query>>(
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
     let local_field = filter.left();
-    let field_iterator =
-        compute_local_field(adapter, carrier, component, current_vid, local_field, iterator);
+    let field_iterator = compute_local_field_with_separate_value(
+        adapter,
+        carrier,
+        component,
+        current_vid,
+        local_field,
+        iterator,
+    );
 
     apply_filter(
         adapter,
@@ -793,7 +799,7 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
     let fold_specific_field = filter.left();
     let field_iterator = Box::new(
         compute_fold_specific_field_with_separate_value(fold.eid, fold_specific_field, iterator)
-            .map(|(mut ctx, tagged_value)| {
+            .map(|(ctx, tagged_value)| {
                 let value = match tagged_value {
                     TaggedValue::Some(value) => value,
                     TaggedValue::NonexistentOptional => {
@@ -803,8 +809,7 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
                         FieldValue::Null
                     }
                 };
-                ctx.values.push(value);
-                ctx
+                (ctx, value)
             }),
     );
 
@@ -882,9 +887,9 @@ pub(super) fn compute_fold_specific_field_with_separate_value<
     fold_eid: Eid,
     fold_specific_field: &FoldSpecificFieldKind,
     iterator: ContextIterator<'query, Vertex>,
-) -> ContextOutcomeIterator<'query, Vertex, TaggedValue> {
+) -> impl Iterator<Item = (DataContext<Vertex>, TaggedValue)> + 'query + use<'query, Vertex> {
     match fold_specific_field {
-        FoldSpecificFieldKind::Count => Box::new(iterator.map(move |ctx| {
+        FoldSpecificFieldKind::Count => iterator.map(move |ctx| {
             // TODO: Ensure output type inference handles this correctly too...
             let folded_contexts = ctx.folded_contexts[&fold_eid].as_ref();
             let value = match folded_contexts {
@@ -892,7 +897,7 @@ pub(super) fn compute_fold_specific_field_with_separate_value<
                 Some(v) => TaggedValue::Some(FieldValue::Uint64(v.len() as u64)),
             };
             (ctx, value)
-        })),
+        }),
     }
 }
 
@@ -913,29 +918,6 @@ pub(super) fn compute_local_field_with_separate_value<'query, AdapterT: Adapter<
     carrier.query = Some(resolve_info.into_inner());
 
     context_and_value_iterator
-}
-
-fn compute_local_field<'query, AdapterT: Adapter<'query>>(
-    adapter: &AdapterT,
-    carrier: &mut QueryCarrier,
-    component: &IRQueryComponent,
-    current_vid: Vid,
-    local_field: &LocalField,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
-    let context_and_value_iterator = compute_local_field_with_separate_value(
-        adapter,
-        carrier,
-        component,
-        current_vid,
-        local_field,
-        iterator,
-    );
-
-    Box::new(context_and_value_iterator.map(|(mut context, value)| {
-        context.values.push(value);
-        context
-    }))
 }
 
 /// Progress through a neighbor iterator between calls to [`EdgeExpander::next()`].
