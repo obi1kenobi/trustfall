@@ -1,4 +1,5 @@
 use std::{
+    cell::LazyCell,
     collections::{BTreeMap, BTreeSet},
     fmt::Debug,
     sync::Arc,
@@ -187,11 +188,10 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
     let mut query = carrier.query.take().expect("query was not returned");
 
     let root_component = query.indexed_query.ir_query.root_component.clone();
-    let output_names: Vec<_> = root_component.outputs.keys().cloned().collect();
     let mut output_iterator = iterator;
 
     // `BTreeMap` visits values in key order, so calls to `resolve_property()`
-    // follow the same deterministic order as `output_names`.
+    // follow a deterministic order by output name.
     for context_field in root_component.outputs.values() {
         let vertex_id = context_field.vertex_id;
 
@@ -221,21 +221,46 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
     let expected_output_names: BTreeSet<_> = query.indexed_query.outputs.keys().cloned().collect();
     carrier.query = Some(query);
 
-    Box::new(output_iterator.map(move |mut context| {
+    // `BTreeMap::from_iter()` buffers and sorts entries even if they're already
+    // in key order. Cloning a template avoids repeating that work for every row.
+    //
+    // `LazyCell` skips template construction for queries with no results and
+    // releases its reference to `root_component` as soon as it builds the template.
+    let output_template = LazyCell::new(move || {
+        root_component
+            .outputs
+            .keys()
+            .map(|name| (name.clone(), FieldValue::Null))
+            .collect::<BTreeMap<_, _>>()
+    });
+
+    Box::new(output_iterator.map(move |context| {
+        let mut output = LazyCell::force(&output_template).clone();
         assert!(
-            context.values.len() == output_names.len(),
-            "expected {output_names:?} but got {:?}",
+            context.values.len() == output.len(),
+            "expected {:?} but got {:?}",
+            output.keys(),
             context.values
         );
 
-        let mut output: BTreeMap<Arc<str>, FieldValue> =
-            output_names.iter().cloned().zip(context.values.drain(..)).collect();
+        // We append one value per entry in `root_component.outputs`, ordered
+        // by output name, including aliases. The template has exactly those keys,
+        // so `BTreeMap::values_mut()` visits the matching slots in the same order.
+        // The length check above rules out silent truncation by `zip()`.
+        for (slot, value) in output.values_mut().zip(context.values) {
+            *slot = value;
+        }
 
+        // Folded outputs can sort between property outputs, so insert them
+        // only after matching all property values to their names.
         for ((_, output_name), output_value) in context.folded_values {
             let existing = output.insert(output_name, output_value.into());
             assert!(existing.is_none());
         }
 
+        // `expected_output_names` includes the full set of outputs.
+        // We ensure our optimizations didn't accidentally skip any output
+        // or have one folded output overwrite another.
         #[cfg(debug_assertions)]
         debug_assert_eq!(expected_output_names, output.keys().cloned().collect());
 
