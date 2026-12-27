@@ -933,8 +933,8 @@ where
                     tags,
                     Some(current_vid),
                     next_vid,
-                    subfield_pre_coercion_type.clone(),
-                    subfield_post_coercion_type.clone(),
+                    subfield_pre_coercion_type,
+                    subfield_post_coercion_type,
                     subfield,
                 ) {
                     errors.extend(e);

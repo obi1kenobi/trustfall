@@ -358,7 +358,7 @@ fn make_field_connection(field: &Positioned<Field>) -> Result<FieldConnection, P
         BTreeMap::new(),
         |mut acc, (name, value)| -> Result<BTreeMap<Arc<str>, FieldValue>, ParseError> {
             acc.insert_or_error(
-                name.node.as_ref().to_owned().into(),
+                name.node.as_str().into(),
                 FieldValue::try_from(value.node.clone()).map_err(|_| {
                     ParseError::InvalidFieldArgument(
                         field.node.name.node.to_string(),
@@ -433,8 +433,8 @@ fn make_field_connection(field: &Positioned<Field>) -> Result<FieldConnection, P
 
     Ok(FieldConnection {
         position: field.pos,
-        name: field.node.name.node.as_ref().to_owned().into(),
-        alias: field.node.alias.as_ref().map(|p| p.node.as_ref().to_owned().into()),
+        name: field.node.name.node.as_str().into(),
+        alias: field.node.alias.as_ref().map(|p| p.node.as_str().into()),
         arguments,
         optional,
         recurse,
