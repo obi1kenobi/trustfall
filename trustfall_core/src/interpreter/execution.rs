@@ -491,7 +491,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                     } else {
                         TaggedValue::NonexistentOptional
                     };
-                    context.imported_tags.insert(cloned_field.clone(), tag_value);
+                    context.import_tag(cloned_field.clone(), tag_value);
                     context
                 }));
             }
@@ -505,7 +505,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                         iterator,
                     )
                     .map(move |(mut ctx, tagged_value)| {
-                        ctx.imported_tags.insert(cloned_field.clone(), tagged_value);
+                        ctx.import_tag(cloned_field.clone(), tagged_value);
                         ctx
                     }),
                 );
@@ -626,9 +626,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         context.folded_contexts.insert_or_error(fold_eid, fold_elements).unwrap();
 
         // Remove no-longer-needed imported tags.
-        for imported_tag in &moved_fold.imported_tags {
-            context.imported_tags.remove(imported_tag).unwrap();
-        }
+        context.remove_imports(&moved_fold.imported_tags);
 
         Some(context)
     });
@@ -905,7 +903,7 @@ pub(super) fn compute_context_field_with_separate_value<
         // Grab its value from the context itself.
         let field_ref = FieldRef::ContextField(context_field.clone());
         Box::new(iterator.map(move |context| {
-            let value = context.imported_tags[&field_ref].clone();
+            let value = context.imported_tag(&field_ref).clone();
             (context, value)
         }))
     }

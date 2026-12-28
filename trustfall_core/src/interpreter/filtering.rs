@@ -327,7 +327,7 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
                 // Grab its value from the context itself.
                 let cloned_ref = tag.clone();
                 Box::new(iterator.map(move |ctx| {
-                    let right_value = ctx.imported_tags[&cloned_ref].clone();
+                    let right_value = ctx.imported_tag(&cloned_ref).clone();
                     (ctx, right_value)
                 }))
             }

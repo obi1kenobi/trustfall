@@ -77,7 +77,7 @@ pub struct DataContext<Vertex> {
     folded_contexts: BTreeMap<Eid, Option<Vec<DataContext<Vertex>>>>,
     folded_values: BTreeMap<(Eid, Arc<str>), Option<ValueOrVec>>,
     piggyback: Option<Vec<DataContext<Vertex>>>,
-    imported_tags: BTreeMap<FieldRef, TaggedValue>,
+    imported_tags: Option<Arc<BTreeMap<FieldRef, TaggedValue>>>,
 }
 
 impl<Vertex> DataContext<Vertex> {
@@ -181,6 +181,37 @@ impl<Vertex> DataContext<Vertex> {
             imported_tags: self.imported_tags,
         }
     }
+
+    fn import_tag(&mut self, field: FieldRef, value: TaggedValue) {
+        Arc::make_mut(self.imported_tags.get_or_insert_default())
+            .insert_or_error(field, value)
+            .expect("field already imported");
+    }
+
+    fn imported_tag(&self, field: &FieldRef) -> &TaggedValue {
+        &self.imported_tags.as_ref().expect("missing imported tags")[field]
+    }
+
+    fn remove_imports(&mut self, fields: &[FieldRef]) {
+        if fields.is_empty() {
+            return;
+        }
+
+        let tags = self.imported_tags.as_mut().expect("missing imported tags");
+
+        // We added each field once alongside any inherited tags, which later
+        // siblings may still need. Equal lengths mean there are no inherited
+        // tags to keep, so we can drop our handle without copying the map.
+        if tags.len() == fields.len() {
+            debug_assert!(fields.iter().all(|field| tags.contains_key(field)));
+            self.imported_tags = None;
+        } else {
+            let tags = Arc::make_mut(tags);
+            for field in fields {
+                tags.remove(field).expect("missing imported tag");
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -243,7 +274,8 @@ impl<Vertex> From<SerializableContext<Vertex>> for DataContext<Vertex> {
             folded_contexts: context.folded_contexts,
             folded_values: context.folded_values,
             piggyback: context.piggyback,
-            imported_tags: context.imported_tags,
+            imported_tags: (!context.imported_tags.is_empty())
+                .then(|| Arc::new(context.imported_tags)),
         }
     }
 }
@@ -258,7 +290,7 @@ impl<Vertex> From<DataContext<Vertex>> for SerializableContext<Vertex> {
             folded_contexts: context.folded_contexts,
             folded_values: context.folded_values,
             piggyback: context.piggyback,
-            imported_tags: context.imported_tags,
+            imported_tags: context.imported_tags.as_deref().cloned().unwrap_or_default(),
         }
     }
 }

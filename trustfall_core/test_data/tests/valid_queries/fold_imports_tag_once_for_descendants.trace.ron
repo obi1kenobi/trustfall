@@ -158,30 +158,50 @@ TestInterpreterOutputTrace(
       Opid(20): TraceOp(
         opid: Opid(20),
         parent_opid: None,
-        content: Call(ResolveNeighbors(Vid(3), "Number", Eid(3))),
+        content: Call(ResolveProperty(Vid(3), "Number", "name")),
       ),
       Opid(21): TraceOp(
         opid: Opid(21),
         parent_opid: None,
-        content: Call(ResolveNeighbors(Vid(3), "Number", Eid(4))),
+        content: Call(ResolveNeighbors(Vid(3), "Number", Eid(3))),
       ),
       Opid(22): TraceOp(
         opid: Opid(22),
-        parent_opid: Some(Opid(21)),
-        content: AdvanceInputIterator,
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(3), "Number", "name")),
       ),
       Opid(23): TraceOp(
         opid: Opid(23),
-        parent_opid: Some(Opid(20)),
-        content: AdvanceInputIterator,
+        parent_opid: None,
+        content: Call(ResolveNeighbors(Vid(3), "Number", Eid(4))),
       ),
       Opid(24): TraceOp(
         opid: Opid(24),
-        parent_opid: Some(Opid(19)),
-        content: YieldFrom(ResolveNeighborsInner(0, Prime(PrimeNumber(2)))),
+        parent_opid: Some(Opid(23)),
+        content: AdvanceInputIterator,
       ),
       Opid(25): TraceOp(
         opid: Opid(25),
+        parent_opid: Some(Opid(22)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(26): TraceOp(
+        opid: Opid(26),
+        parent_opid: Some(Opid(21)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(27): TraceOp(
+        opid: Opid(27),
+        parent_opid: Some(Opid(20)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(28): TraceOp(
+        opid: Opid(28),
+        parent_opid: Some(Opid(19)),
+        content: YieldFrom(ResolveNeighborsInner(0, Prime(PrimeNumber(2)))),
+      ),
+      Opid(29): TraceOp(
+        opid: Opid(29),
         parent_opid: Some(Opid(20)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
@@ -197,9 +217,48 @@ TestInterpreterOutputTrace(
           },
         )),
       ),
-      Opid(26): TraceOp(
-        opid: Opid(26),
+      Opid(30): TraceOp(
+        opid: Opid(30),
         parent_opid: Some(Opid(20)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(2))),
+          vertices: {
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+          },
+        ), String("two"))),
+      ),
+      Opid(31): TraceOp(
+        opid: Opid(31),
+        parent_opid: Some(Opid(21)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(2))),
+          vertices: {
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(32): TraceOp(
+        opid: Opid(32),
+        parent_opid: Some(Opid(21)),
         content: YieldFrom(ResolveNeighborsOuter(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
           vertices: {
@@ -211,104 +270,189 @@ TestInterpreterOutputTrace(
               field_name: "value",
               field_type: "Int",
             )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
           },
         ))),
       ),
-      Opid(27): TraceOp(
-        opid: Opid(27),
-        parent_opid: None,
-        content: Call(ResolveProperty(Vid(4), "Number", "value")),
-      ),
-      Opid(28): TraceOp(
-        opid: Opid(28),
-        parent_opid: Some(Opid(27)),
-        content: AdvanceInputIterator,
-      ),
-      Opid(29): TraceOp(
-        opid: Opid(29),
-        parent_opid: Some(Opid(26)),
-        content: YieldFrom(ResolveNeighborsInner(0, Neither(NeitherNumber(1)))),
-      ),
-      Opid(30): TraceOp(
-        opid: Opid(30),
-        parent_opid: Some(Opid(27)),
-        content: YieldInto(SerializableContext(
-          active_vertex: Some(Neither(NeitherNumber(1))),
-          vertices: {},
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        )),
-      ),
-      Opid(31): TraceOp(
-        opid: Opid(31),
-        parent_opid: Some(Opid(27)),
-        content: YieldFrom(ResolveProperty(SerializableContext(
-          active_vertex: Some(Neither(NeitherNumber(1))),
-          vertices: {},
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        ), Int64(1))),
-      ),
-      Opid(32): TraceOp(
-        opid: Opid(32),
-        parent_opid: Some(Opid(27)),
-        content: AdvanceInputIterator,
-      ),
       Opid(33): TraceOp(
         opid: Opid(33),
-        parent_opid: Some(Opid(26)),
-        content: OutputIteratorExhausted,
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(4), "Number", "name")),
       ),
       Opid(34): TraceOp(
         opid: Opid(34),
-        parent_opid: Some(Opid(27)),
-        content: InputIteratorExhausted,
-      ),
-      Opid(35): TraceOp(
-        opid: Opid(35),
-        parent_opid: Some(Opid(27)),
-        content: OutputIteratorExhausted,
-      ),
-      Opid(36): TraceOp(
-        opid: Opid(36),
         parent_opid: None,
         content: Call(ResolveProperty(Vid(4), "Number", "value")),
       ),
+      Opid(35): TraceOp(
+        opid: Opid(35),
+        parent_opid: Some(Opid(34)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(36): TraceOp(
+        opid: Opid(36),
+        parent_opid: Some(Opid(33)),
+        content: AdvanceInputIterator,
+      ),
       Opid(37): TraceOp(
         opid: Opid(37),
-        parent_opid: Some(Opid(36)),
-        content: AdvanceInputIterator,
+        parent_opid: Some(Opid(32)),
+        content: YieldFrom(ResolveNeighborsInner(0, Neither(NeitherNumber(1)))),
       ),
       Opid(38): TraceOp(
         opid: Opid(38),
-        parent_opid: Some(Opid(36)),
+        parent_opid: Some(Opid(33)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Neither(NeitherNumber(1))),
-          vertices: {
-            Vid(4): Some(Neither(NeitherNumber(1))),
-          },
+          vertices: {},
           imported_tags: {
             ContextField(ContextField(
               vertex_id: Vid(1),
               field_name: "value",
               field_type: "Int",
             )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
           },
         )),
       ),
       Opid(39): TraceOp(
         opid: Opid(39),
-        parent_opid: Some(Opid(36)),
+        parent_opid: Some(Opid(33)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Neither(NeitherNumber(1))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        ), String("one"))),
+      ),
+      Opid(40): TraceOp(
+        opid: Opid(40),
+        parent_opid: Some(Opid(34)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Neither(NeitherNumber(1))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(41): TraceOp(
+        opid: Opid(41),
+        parent_opid: Some(Opid(34)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Neither(NeitherNumber(1))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        ), Int64(1))),
+      ),
+      Opid(42): TraceOp(
+        opid: Opid(42),
+        parent_opid: Some(Opid(34)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(43): TraceOp(
+        opid: Opid(43),
+        parent_opid: Some(Opid(33)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(44): TraceOp(
+        opid: Opid(44),
+        parent_opid: Some(Opid(32)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(45): TraceOp(
+        opid: Opid(45),
+        parent_opid: Some(Opid(33)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(46): TraceOp(
+        opid: Opid(46),
+        parent_opid: Some(Opid(33)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(47): TraceOp(
+        opid: Opid(47),
+        parent_opid: Some(Opid(34)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(48): TraceOp(
+        opid: Opid(48),
+        parent_opid: Some(Opid(34)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(49): TraceOp(
+        opid: Opid(49),
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(4), "Number", "value")),
+      ),
+      Opid(50): TraceOp(
+        opid: Opid(50),
+        parent_opid: Some(Opid(49)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(51): TraceOp(
+        opid: Opid(51),
+        parent_opid: Some(Opid(49)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Neither(NeitherNumber(1))),
+          vertices: {
+            Vid(4): Some(Neither(NeitherNumber(1))),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(52): TraceOp(
+        opid: Opid(52),
+        parent_opid: Some(Opid(49)),
         content: YieldFrom(ResolveProperty(SerializableContext(
           active_vertex: Some(Neither(NeitherNumber(1))),
           vertices: {
@@ -320,184 +464,63 @@ TestInterpreterOutputTrace(
               field_name: "value",
               field_type: "Int",
             )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
           },
         ), Int64(1))),
       ),
-      Opid(40): TraceOp(
-        opid: Opid(40),
-        parent_opid: Some(Opid(36)),
-        content: AdvanceInputIterator,
-      ),
-      Opid(41): TraceOp(
-        opid: Opid(41),
-        parent_opid: Some(Opid(36)),
-        content: InputIteratorExhausted,
-      ),
-      Opid(42): TraceOp(
-        opid: Opid(42),
-        parent_opid: Some(Opid(36)),
-        content: OutputIteratorExhausted,
-      ),
-      Opid(43): TraceOp(
-        opid: Opid(43),
-        parent_opid: Some(Opid(21)),
-        content: YieldInto(SerializableContext(
-          active_vertex: Some(Prime(PrimeNumber(2))),
-          vertices: {
-            Vid(3): Some(Prime(PrimeNumber(2))),
-          },
-          folded_contexts: {
-            Eid(3): Some([
-              SerializableContext(
-                active_vertex: Some(Neither(NeitherNumber(1))),
-                vertices: {
-                  Vid(4): Some(Neither(NeitherNumber(1))),
-                },
-                imported_tags: {
-                  ContextField(ContextField(
-                    vertex_id: Vid(1),
-                    field_name: "value",
-                    field_type: "Int",
-                  )): r#Some(Int64(2)),
-                },
-              ),
-            ]),
-          },
-          folded_values: {
-            (Eid(3), "below"): Some(Vec([
-              Value(Int64(1)),
-            ])),
-          },
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        )),
-      ),
-      Opid(44): TraceOp(
-        opid: Opid(44),
-        parent_opid: Some(Opid(21)),
-        content: YieldFrom(ResolveNeighborsOuter(SerializableContext(
-          active_vertex: Some(Prime(PrimeNumber(2))),
-          vertices: {
-            Vid(3): Some(Prime(PrimeNumber(2))),
-          },
-          folded_contexts: {
-            Eid(3): Some([
-              SerializableContext(
-                active_vertex: Some(Neither(NeitherNumber(1))),
-                vertices: {
-                  Vid(4): Some(Neither(NeitherNumber(1))),
-                },
-                imported_tags: {
-                  ContextField(ContextField(
-                    vertex_id: Vid(1),
-                    field_name: "value",
-                    field_type: "Int",
-                  )): r#Some(Int64(2)),
-                },
-              ),
-            ]),
-          },
-          folded_values: {
-            (Eid(3), "below"): Some(Vec([
-              Value(Int64(1)),
-            ])),
-          },
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        ))),
-      ),
-      Opid(45): TraceOp(
-        opid: Opid(45),
-        parent_opid: None,
-        content: Call(ResolveProperty(Vid(5), "Number", "value")),
-      ),
-      Opid(46): TraceOp(
-        opid: Opid(46),
-        parent_opid: Some(Opid(45)),
-        content: AdvanceInputIterator,
-      ),
-      Opid(47): TraceOp(
-        opid: Opid(47),
-        parent_opid: Some(Opid(44)),
-        content: YieldFrom(ResolveNeighborsInner(0, Prime(PrimeNumber(3)))),
-      ),
-      Opid(48): TraceOp(
-        opid: Opid(48),
-        parent_opid: Some(Opid(45)),
-        content: YieldInto(SerializableContext(
-          active_vertex: Some(Prime(PrimeNumber(3))),
-          vertices: {},
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        )),
-      ),
-      Opid(49): TraceOp(
-        opid: Opid(49),
-        parent_opid: Some(Opid(45)),
-        content: YieldFrom(ResolveProperty(SerializableContext(
-          active_vertex: Some(Prime(PrimeNumber(3))),
-          vertices: {},
-          imported_tags: {
-            ContextField(ContextField(
-              vertex_id: Vid(1),
-              field_name: "value",
-              field_type: "Int",
-            )): r#Some(Int64(2)),
-          },
-        ), Int64(3))),
-      ),
-      Opid(50): TraceOp(
-        opid: Opid(50),
-        parent_opid: Some(Opid(45)),
-        content: AdvanceInputIterator,
-      ),
-      Opid(51): TraceOp(
-        opid: Opid(51),
-        parent_opid: Some(Opid(44)),
-        content: OutputIteratorExhausted,
-      ),
-      Opid(52): TraceOp(
-        opid: Opid(52),
-        parent_opid: Some(Opid(45)),
-        content: InputIteratorExhausted,
-      ),
       Opid(53): TraceOp(
         opid: Opid(53),
-        parent_opid: Some(Opid(45)),
-        content: OutputIteratorExhausted,
+        parent_opid: Some(Opid(49)),
+        content: AdvanceInputIterator,
       ),
       Opid(54): TraceOp(
         opid: Opid(54),
-        parent_opid: None,
-        content: Call(ResolveProperty(Vid(5), "Number", "value")),
+        parent_opid: Some(Opid(49)),
+        content: InputIteratorExhausted,
       ),
       Opid(55): TraceOp(
         opid: Opid(55),
-        parent_opid: Some(Opid(54)),
-        content: AdvanceInputIterator,
+        parent_opid: Some(Opid(49)),
+        content: OutputIteratorExhausted,
       ),
       Opid(56): TraceOp(
         opid: Opid(56),
-        parent_opid: Some(Opid(54)),
+        parent_opid: Some(Opid(22)),
         content: YieldInto(SerializableContext(
-          active_vertex: Some(Prime(PrimeNumber(3))),
+          active_vertex: Some(Prime(PrimeNumber(2))),
           vertices: {
-            Vid(5): Some(Prime(PrimeNumber(3))),
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          folded_contexts: {
+            Eid(3): Some([
+              SerializableContext(
+                active_vertex: Some(Neither(NeitherNumber(1))),
+                vertices: {
+                  Vid(4): Some(Neither(NeitherNumber(1))),
+                },
+                imported_tags: {
+                  ContextField(ContextField(
+                    vertex_id: Vid(1),
+                    field_name: "value",
+                    field_type: "Int",
+                  )): r#Some(Int64(2)),
+                  ContextField(ContextField(
+                    vertex_id: Vid(3),
+                    field_name: "name",
+                    field_type: "String",
+                  )): r#Some(String("two")),
+                },
+              ),
+            ]),
+          },
+          folded_values: {
+            (Eid(3), "below"): Some(Vec([
+              Value(Int64(1)),
+            ])),
           },
           imported_tags: {
             ContextField(ContextField(
@@ -510,7 +533,321 @@ TestInterpreterOutputTrace(
       ),
       Opid(57): TraceOp(
         opid: Opid(57),
-        parent_opid: Some(Opid(54)),
+        parent_opid: Some(Opid(22)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(2))),
+          vertices: {
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          folded_contexts: {
+            Eid(3): Some([
+              SerializableContext(
+                active_vertex: Some(Neither(NeitherNumber(1))),
+                vertices: {
+                  Vid(4): Some(Neither(NeitherNumber(1))),
+                },
+                imported_tags: {
+                  ContextField(ContextField(
+                    vertex_id: Vid(1),
+                    field_name: "value",
+                    field_type: "Int",
+                  )): r#Some(Int64(2)),
+                  ContextField(ContextField(
+                    vertex_id: Vid(3),
+                    field_name: "name",
+                    field_type: "String",
+                  )): r#Some(String("two")),
+                },
+              ),
+            ]),
+          },
+          folded_values: {
+            (Eid(3), "below"): Some(Vec([
+              Value(Int64(1)),
+            ])),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+          },
+        ), String("two"))),
+      ),
+      Opid(58): TraceOp(
+        opid: Opid(58),
+        parent_opid: Some(Opid(23)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(2))),
+          vertices: {
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          folded_contexts: {
+            Eid(3): Some([
+              SerializableContext(
+                active_vertex: Some(Neither(NeitherNumber(1))),
+                vertices: {
+                  Vid(4): Some(Neither(NeitherNumber(1))),
+                },
+                imported_tags: {
+                  ContextField(ContextField(
+                    vertex_id: Vid(1),
+                    field_name: "value",
+                    field_type: "Int",
+                  )): r#Some(Int64(2)),
+                  ContextField(ContextField(
+                    vertex_id: Vid(3),
+                    field_name: "name",
+                    field_type: "String",
+                  )): r#Some(String("two")),
+                },
+              ),
+            ]),
+          },
+          folded_values: {
+            (Eid(3), "below"): Some(Vec([
+              Value(Int64(1)),
+            ])),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(59): TraceOp(
+        opid: Opid(59),
+        parent_opid: Some(Opid(23)),
+        content: YieldFrom(ResolveNeighborsOuter(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(2))),
+          vertices: {
+            Vid(3): Some(Prime(PrimeNumber(2))),
+          },
+          folded_contexts: {
+            Eid(3): Some([
+              SerializableContext(
+                active_vertex: Some(Neither(NeitherNumber(1))),
+                vertices: {
+                  Vid(4): Some(Neither(NeitherNumber(1))),
+                },
+                imported_tags: {
+                  ContextField(ContextField(
+                    vertex_id: Vid(1),
+                    field_name: "value",
+                    field_type: "Int",
+                  )): r#Some(Int64(2)),
+                  ContextField(ContextField(
+                    vertex_id: Vid(3),
+                    field_name: "name",
+                    field_type: "String",
+                  )): r#Some(String("two")),
+                },
+              ),
+            ]),
+          },
+          folded_values: {
+            (Eid(3), "below"): Some(Vec([
+              Value(Int64(1)),
+            ])),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        ))),
+      ),
+      Opid(60): TraceOp(
+        opid: Opid(60),
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(5), "Number", "name")),
+      ),
+      Opid(61): TraceOp(
+        opid: Opid(61),
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(5), "Number", "value")),
+      ),
+      Opid(62): TraceOp(
+        opid: Opid(62),
+        parent_opid: Some(Opid(61)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(63): TraceOp(
+        opid: Opid(63),
+        parent_opid: Some(Opid(60)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(64): TraceOp(
+        opid: Opid(64),
+        parent_opid: Some(Opid(59)),
+        content: YieldFrom(ResolveNeighborsInner(0, Prime(PrimeNumber(3)))),
+      ),
+      Opid(65): TraceOp(
+        opid: Opid(65),
+        parent_opid: Some(Opid(60)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(3))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(66): TraceOp(
+        opid: Opid(66),
+        parent_opid: Some(Opid(60)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(3))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        ), String("three"))),
+      ),
+      Opid(67): TraceOp(
+        opid: Opid(67),
+        parent_opid: Some(Opid(61)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(3))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(68): TraceOp(
+        opid: Opid(68),
+        parent_opid: Some(Opid(61)),
+        content: YieldFrom(ResolveProperty(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(3))),
+          vertices: {},
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        ), Int64(3))),
+      ),
+      Opid(69): TraceOp(
+        opid: Opid(69),
+        parent_opid: Some(Opid(61)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(70): TraceOp(
+        opid: Opid(70),
+        parent_opid: Some(Opid(60)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(71): TraceOp(
+        opid: Opid(71),
+        parent_opid: Some(Opid(59)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(72): TraceOp(
+        opid: Opid(72),
+        parent_opid: Some(Opid(60)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(73): TraceOp(
+        opid: Opid(73),
+        parent_opid: Some(Opid(60)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(74): TraceOp(
+        opid: Opid(74),
+        parent_opid: Some(Opid(61)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(75): TraceOp(
+        opid: Opid(75),
+        parent_opid: Some(Opid(61)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(76): TraceOp(
+        opid: Opid(76),
+        parent_opid: None,
+        content: Call(ResolveProperty(Vid(5), "Number", "value")),
+      ),
+      Opid(77): TraceOp(
+        opid: Opid(77),
+        parent_opid: Some(Opid(76)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(78): TraceOp(
+        opid: Opid(78),
+        parent_opid: Some(Opid(76)),
+        content: YieldInto(SerializableContext(
+          active_vertex: Some(Prime(PrimeNumber(3))),
+          vertices: {
+            Vid(5): Some(Prime(PrimeNumber(3))),
+          },
+          imported_tags: {
+            ContextField(ContextField(
+              vertex_id: Vid(1),
+              field_name: "value",
+              field_type: "Int",
+            )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
+          },
+        )),
+      ),
+      Opid(79): TraceOp(
+        opid: Opid(79),
+        parent_opid: Some(Opid(76)),
         content: YieldFrom(ResolveProperty(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(3))),
           vertices: {
@@ -522,81 +859,116 @@ TestInterpreterOutputTrace(
               field_name: "value",
               field_type: "Int",
             )): r#Some(Int64(2)),
+            ContextField(ContextField(
+              vertex_id: Vid(3),
+              field_name: "name",
+              field_type: "String",
+            )): r#Some(String("two")),
           },
         ), Int64(3))),
       ),
-      Opid(58): TraceOp(
-        opid: Opid(58),
-        parent_opid: Some(Opid(54)),
+      Opid(80): TraceOp(
+        opid: Opid(80),
+        parent_opid: Some(Opid(76)),
         content: AdvanceInputIterator,
       ),
-      Opid(59): TraceOp(
-        opid: Opid(59),
-        parent_opid: Some(Opid(54)),
+      Opid(81): TraceOp(
+        opid: Opid(81),
+        parent_opid: Some(Opid(76)),
         content: InputIteratorExhausted,
       ),
-      Opid(60): TraceOp(
-        opid: Opid(60),
-        parent_opid: Some(Opid(54)),
+      Opid(82): TraceOp(
+        opid: Opid(82),
+        parent_opid: Some(Opid(76)),
         content: OutputIteratorExhausted,
       ),
-      Opid(61): TraceOp(
-        opid: Opid(61),
+      Opid(83): TraceOp(
+        opid: Opid(83),
+        parent_opid: Some(Opid(23)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(84): TraceOp(
+        opid: Opid(84),
+        parent_opid: Some(Opid(22)),
+        content: AdvanceInputIterator,
+      ),
+      Opid(85): TraceOp(
+        opid: Opid(85),
         parent_opid: Some(Opid(21)),
         content: AdvanceInputIterator,
       ),
-      Opid(62): TraceOp(
-        opid: Opid(62),
+      Opid(86): TraceOp(
+        opid: Opid(86),
         parent_opid: Some(Opid(20)),
         content: AdvanceInputIterator,
       ),
-      Opid(63): TraceOp(
-        opid: Opid(63),
+      Opid(87): TraceOp(
+        opid: Opid(87),
         parent_opid: Some(Opid(19)),
         content: OutputIteratorExhausted,
       ),
-      Opid(64): TraceOp(
-        opid: Opid(64),
+      Opid(88): TraceOp(
+        opid: Opid(88),
         parent_opid: Some(Opid(20)),
         content: InputIteratorExhausted,
       ),
-      Opid(65): TraceOp(
-        opid: Opid(65),
+      Opid(89): TraceOp(
+        opid: Opid(89),
         parent_opid: Some(Opid(20)),
         content: OutputIteratorExhausted,
       ),
-      Opid(66): TraceOp(
-        opid: Opid(66),
+      Opid(90): TraceOp(
+        opid: Opid(90),
         parent_opid: Some(Opid(21)),
         content: InputIteratorExhausted,
       ),
-      Opid(67): TraceOp(
-        opid: Opid(67),
+      Opid(91): TraceOp(
+        opid: Opid(91),
         parent_opid: Some(Opid(21)),
         content: OutputIteratorExhausted,
       ),
-      Opid(68): TraceOp(
-        opid: Opid(68),
+      Opid(92): TraceOp(
+        opid: Opid(92),
+        parent_opid: Some(Opid(22)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(93): TraceOp(
+        opid: Opid(93),
+        parent_opid: Some(Opid(22)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(94): TraceOp(
+        opid: Opid(94),
+        parent_opid: Some(Opid(23)),
+        content: InputIteratorExhausted,
+      ),
+      Opid(95): TraceOp(
+        opid: Opid(95),
+        parent_opid: Some(Opid(23)),
+        content: OutputIteratorExhausted,
+      ),
+      Opid(96): TraceOp(
+        opid: Opid(96),
         parent_opid: Some(Opid(15)),
         content: AdvanceInputIterator,
       ),
-      Opid(69): TraceOp(
-        opid: Opid(69),
+      Opid(97): TraceOp(
+        opid: Opid(97),
         parent_opid: Some(Opid(14)),
         content: OutputIteratorExhausted,
       ),
-      Opid(70): TraceOp(
-        opid: Opid(70),
+      Opid(98): TraceOp(
+        opid: Opid(98),
         parent_opid: Some(Opid(15)),
         content: InputIteratorExhausted,
       ),
-      Opid(71): TraceOp(
-        opid: Opid(71),
+      Opid(99): TraceOp(
+        opid: Opid(99),
         parent_opid: Some(Opid(15)),
         content: OutputIteratorExhausted,
       ),
-      Opid(72): TraceOp(
-        opid: Opid(72),
+      Opid(100): TraceOp(
+        opid: Opid(100),
         parent_opid: Some(Opid(4)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
@@ -630,6 +1002,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -645,6 +1022,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -707,8 +1089,8 @@ TestInterpreterOutputTrace(
           },
         )),
       ),
-      Opid(73): TraceOp(
-        opid: Opid(73),
+      Opid(101): TraceOp(
+        opid: Opid(101),
         parent_opid: Some(Opid(4)),
         content: YieldFrom(ResolveProperty(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
@@ -742,6 +1124,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -757,6 +1144,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -819,8 +1211,8 @@ TestInterpreterOutputTrace(
           },
         ), Int64(2))),
       ),
-      Opid(74): TraceOp(
-        opid: Opid(74),
+      Opid(102): TraceOp(
+        opid: Opid(102),
         parent_opid: Some(Opid(5)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
@@ -854,6 +1246,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -869,6 +1266,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -938,8 +1340,8 @@ TestInterpreterOutputTrace(
           },
         )),
       ),
-      Opid(75): TraceOp(
-        opid: Opid(75),
+      Opid(103): TraceOp(
+        opid: Opid(103),
         parent_opid: Some(Opid(5)),
         content: YieldFrom(ResolveNeighborsOuter(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(2))),
@@ -973,6 +1375,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -988,6 +1395,11 @@ TestInterpreterOutputTrace(
                                 field_name: "value",
                                 field_type: "Int",
                               )): r#Some(Int64(2)),
+                              ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )): r#Some(String("two")),
                             },
                           ),
                         ]),
@@ -1057,24 +1469,24 @@ TestInterpreterOutputTrace(
           },
         ))),
       ),
-      Opid(76): TraceOp(
-        opid: Opid(76),
+      Opid(104): TraceOp(
+        opid: Opid(104),
         parent_opid: None,
         content: Call(ResolveProperty(Vid(6), "Number", "value")),
       ),
-      Opid(77): TraceOp(
-        opid: Opid(77),
-        parent_opid: Some(Opid(76)),
+      Opid(105): TraceOp(
+        opid: Opid(105),
+        parent_opid: Some(Opid(104)),
         content: AdvanceInputIterator,
       ),
-      Opid(78): TraceOp(
-        opid: Opid(78),
-        parent_opid: Some(Opid(75)),
+      Opid(106): TraceOp(
+        opid: Opid(106),
+        parent_opid: Some(Opid(103)),
         content: YieldFrom(ResolveNeighborsInner(0, Prime(PrimeNumber(3)))),
       ),
-      Opid(79): TraceOp(
-        opid: Opid(79),
-        parent_opid: Some(Opid(76)),
+      Opid(107): TraceOp(
+        opid: Opid(107),
+        parent_opid: Some(Opid(104)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(3))),
           vertices: {},
@@ -1087,9 +1499,9 @@ TestInterpreterOutputTrace(
           },
         )),
       ),
-      Opid(80): TraceOp(
-        opid: Opid(80),
-        parent_opid: Some(Opid(76)),
+      Opid(108): TraceOp(
+        opid: Opid(108),
+        parent_opid: Some(Opid(104)),
         content: YieldFrom(ResolveProperty(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(3))),
           vertices: {},
@@ -1102,39 +1514,39 @@ TestInterpreterOutputTrace(
           },
         ), Int64(3))),
       ),
-      Opid(81): TraceOp(
-        opid: Opid(81),
-        parent_opid: Some(Opid(76)),
+      Opid(109): TraceOp(
+        opid: Opid(109),
+        parent_opid: Some(Opid(104)),
         content: AdvanceInputIterator,
       ),
-      Opid(82): TraceOp(
-        opid: Opid(82),
-        parent_opid: Some(Opid(75)),
+      Opid(110): TraceOp(
+        opid: Opid(110),
+        parent_opid: Some(Opid(103)),
         content: OutputIteratorExhausted,
       ),
-      Opid(83): TraceOp(
-        opid: Opid(83),
-        parent_opid: Some(Opid(76)),
+      Opid(111): TraceOp(
+        opid: Opid(111),
+        parent_opid: Some(Opid(104)),
         content: InputIteratorExhausted,
       ),
-      Opid(84): TraceOp(
-        opid: Opid(84),
-        parent_opid: Some(Opid(76)),
+      Opid(112): TraceOp(
+        opid: Opid(112),
+        parent_opid: Some(Opid(104)),
         content: OutputIteratorExhausted,
       ),
-      Opid(85): TraceOp(
-        opid: Opid(85),
+      Opid(113): TraceOp(
+        opid: Opid(113),
         parent_opid: None,
         content: Call(ResolveProperty(Vid(6), "Number", "value")),
       ),
-      Opid(86): TraceOp(
-        opid: Opid(86),
-        parent_opid: Some(Opid(85)),
+      Opid(114): TraceOp(
+        opid: Opid(114),
+        parent_opid: Some(Opid(113)),
         content: AdvanceInputIterator,
       ),
-      Opid(87): TraceOp(
-        opid: Opid(87),
-        parent_opid: Some(Opid(85)),
+      Opid(115): TraceOp(
+        opid: Opid(115),
+        parent_opid: Some(Opid(113)),
         content: YieldInto(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(3))),
           vertices: {
@@ -1149,9 +1561,9 @@ TestInterpreterOutputTrace(
           },
         )),
       ),
-      Opid(88): TraceOp(
-        opid: Opid(88),
-        parent_opid: Some(Opid(85)),
+      Opid(116): TraceOp(
+        opid: Opid(116),
+        parent_opid: Some(Opid(113)),
         content: YieldFrom(ResolveProperty(SerializableContext(
           active_vertex: Some(Prime(PrimeNumber(3))),
           vertices: {
@@ -1166,23 +1578,23 @@ TestInterpreterOutputTrace(
           },
         ), Int64(3))),
       ),
-      Opid(89): TraceOp(
-        opid: Opid(89),
-        parent_opid: Some(Opid(85)),
+      Opid(117): TraceOp(
+        opid: Opid(117),
+        parent_opid: Some(Opid(113)),
         content: AdvanceInputIterator,
       ),
-      Opid(90): TraceOp(
-        opid: Opid(90),
-        parent_opid: Some(Opid(85)),
+      Opid(118): TraceOp(
+        opid: Opid(118),
+        parent_opid: Some(Opid(113)),
         content: InputIteratorExhausted,
       ),
-      Opid(91): TraceOp(
-        opid: Opid(91),
-        parent_opid: Some(Opid(85)),
+      Opid(119): TraceOp(
+        opid: Opid(119),
+        parent_opid: Some(Opid(113)),
         content: OutputIteratorExhausted,
       ),
-      Opid(92): TraceOp(
-        opid: Opid(92),
+      Opid(120): TraceOp(
+        opid: Opid(120),
         parent_opid: None,
         content: ProduceQueryResult({
           "above": List([
@@ -1204,68 +1616,68 @@ TestInterpreterOutputTrace(
           ]),
         }),
       ),
-      Opid(93): TraceOp(
-        opid: Opid(93),
+      Opid(121): TraceOp(
+        opid: Opid(121),
         parent_opid: Some(Opid(5)),
         content: AdvanceInputIterator,
       ),
-      Opid(94): TraceOp(
-        opid: Opid(94),
+      Opid(122): TraceOp(
+        opid: Opid(122),
         parent_opid: Some(Opid(4)),
         content: AdvanceInputIterator,
       ),
-      Opid(95): TraceOp(
-        opid: Opid(95),
+      Opid(123): TraceOp(
+        opid: Opid(123),
         parent_opid: Some(Opid(3)),
         content: AdvanceInputIterator,
       ),
-      Opid(96): TraceOp(
-        opid: Opid(96),
+      Opid(124): TraceOp(
+        opid: Opid(124),
         parent_opid: Some(Opid(2)),
         content: AdvanceInputIterator,
       ),
-      Opid(97): TraceOp(
-        opid: Opid(97),
+      Opid(125): TraceOp(
+        opid: Opid(125),
         parent_opid: Some(Opid(1)),
         content: OutputIteratorExhausted,
       ),
-      Opid(98): TraceOp(
-        opid: Opid(98),
+      Opid(126): TraceOp(
+        opid: Opid(126),
         parent_opid: Some(Opid(2)),
         content: InputIteratorExhausted,
       ),
-      Opid(99): TraceOp(
-        opid: Opid(99),
+      Opid(127): TraceOp(
+        opid: Opid(127),
         parent_opid: Some(Opid(2)),
         content: OutputIteratorExhausted,
       ),
-      Opid(100): TraceOp(
-        opid: Opid(100),
+      Opid(128): TraceOp(
+        opid: Opid(128),
         parent_opid: Some(Opid(3)),
         content: InputIteratorExhausted,
       ),
-      Opid(101): TraceOp(
-        opid: Opid(101),
+      Opid(129): TraceOp(
+        opid: Opid(129),
         parent_opid: Some(Opid(3)),
         content: OutputIteratorExhausted,
       ),
-      Opid(102): TraceOp(
-        opid: Opid(102),
+      Opid(130): TraceOp(
+        opid: Opid(130),
         parent_opid: Some(Opid(4)),
         content: InputIteratorExhausted,
       ),
-      Opid(103): TraceOp(
-        opid: Opid(103),
+      Opid(131): TraceOp(
+        opid: Opid(131),
         parent_opid: Some(Opid(4)),
         content: OutputIteratorExhausted,
       ),
-      Opid(104): TraceOp(
-        opid: Opid(104),
+      Opid(132): TraceOp(
+        opid: Opid(132),
         parent_opid: Some(Opid(5)),
         content: InputIteratorExhausted,
       ),
-      Opid(105): TraceOp(
-        opid: Opid(105),
+      Opid(133): TraceOp(
+        opid: Opid(133),
         parent_opid: Some(Opid(5)),
         content: OutputIteratorExhausted,
       ),
@@ -1321,6 +1733,14 @@ TestInterpreterOutputTrace(
                               vid: Vid(4),
                               type_name: "Number",
                               filters: [
+                                NotEquals(LocalField(
+                                  field_name: "name",
+                                  field_type: "String",
+                                ), Tag(ContextField(ContextField(
+                                  vertex_id: Vid(3),
+                                  field_name: "name",
+                                  field_type: "String",
+                                )))),
                                 LessThan(LocalField(
                                   field_name: "value",
                                   field_type: "Int",
@@ -1340,6 +1760,13 @@ TestInterpreterOutputTrace(
                             ),
                           },
                         ),
+                        imported_tags: [
+                          ContextField(ContextField(
+                            vertex_id: Vid(3),
+                            field_name: "name",
+                            field_type: "String",
+                          )),
+                        ],
                       ),
                       Eid(4): IRFold(
                         eid: Eid(4),
@@ -1353,6 +1780,14 @@ TestInterpreterOutputTrace(
                               vid: Vid(5),
                               type_name: "Number",
                               filters: [
+                                NotEquals(LocalField(
+                                  field_name: "name",
+                                  field_type: "String",
+                                ), Tag(ContextField(ContextField(
+                                  vertex_id: Vid(3),
+                                  field_name: "name",
+                                  field_type: "String",
+                                )))),
                                 GreaterThan(LocalField(
                                   field_name: "value",
                                   field_type: "Int",
@@ -1372,6 +1807,13 @@ TestInterpreterOutputTrace(
                             ),
                           },
                         ),
+                        imported_tags: [
+                          ContextField(ContextField(
+                            vertex_id: Vid(3),
+                            field_name: "name",
+                            field_type: "String",
+                          )),
+                        ],
                       ),
                     },
                   ),
