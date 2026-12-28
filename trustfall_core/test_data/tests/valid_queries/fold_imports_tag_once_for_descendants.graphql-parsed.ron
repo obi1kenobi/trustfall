@@ -70,26 +70,62 @@ Ok(TestParsedGraphQLQuery(
                     line: 8,
                     column: 17,
                   ),
+                  name: "name",
+                ), FieldNode(
+                  position: Pos(
+                    line: 8,
+                    column: 17,
+                  ),
+                  name: "name",
+                  tag: [
+                    TagDirective(
+                      name: Some("local_name"),
+                    ),
+                  ],
+                )),
+                (FieldConnection(
+                  position: Pos(
+                    line: 10,
+                    column: 17,
+                  ),
                   name: "predecessor",
                   fold: Some(FoldGroup(
                     fold: FoldDirective(),
                   )),
                 ), FieldNode(
                   position: Pos(
-                    line: 8,
+                    line: 10,
                     column: 17,
                   ),
                   name: "predecessor",
                   connections: [
                     (FieldConnection(
                       position: Pos(
-                        line: 9,
+                        line: 11,
+                        column: 21,
+                      ),
+                      name: "name",
+                    ), FieldNode(
+                      position: Pos(
+                        line: 11,
+                        column: 21,
+                      ),
+                      name: "name",
+                      filter: [
+                        FilterDirective(
+                          operation: NotEquals((), TagRef("local_name")),
+                        ),
+                      ],
+                    )),
+                    (FieldConnection(
+                      position: Pos(
+                        line: 12,
                         column: 21,
                       ),
                       name: "value",
                     ), FieldNode(
                       position: Pos(
-                        line: 9,
+                        line: 12,
                         column: 21,
                       ),
                       name: "value",
@@ -108,7 +144,7 @@ Ok(TestParsedGraphQLQuery(
                 )),
                 (FieldConnection(
                   position: Pos(
-                    line: 12,
+                    line: 15,
                     column: 17,
                   ),
                   name: "successor",
@@ -117,20 +153,38 @@ Ok(TestParsedGraphQLQuery(
                   )),
                 ), FieldNode(
                   position: Pos(
-                    line: 12,
+                    line: 15,
                     column: 17,
                   ),
                   name: "successor",
                   connections: [
                     (FieldConnection(
                       position: Pos(
-                        line: 13,
+                        line: 16,
+                        column: 21,
+                      ),
+                      name: "name",
+                    ), FieldNode(
+                      position: Pos(
+                        line: 16,
+                        column: 21,
+                      ),
+                      name: "name",
+                      filter: [
+                        FilterDirective(
+                          operation: NotEquals((), TagRef("local_name")),
+                        ),
+                      ],
+                    )),
+                    (FieldConnection(
+                      position: Pos(
+                        line: 17,
                         column: 21,
                       ),
                       name: "value",
                     ), FieldNode(
                       position: Pos(
-                        line: 13,
+                        line: 17,
                         column: 21,
                       ),
                       name: "value",
@@ -153,7 +207,7 @@ Ok(TestParsedGraphQLQuery(
         )),
         (FieldConnection(
           position: Pos(
-            line: 18,
+            line: 22,
             column: 9,
           ),
           name: "successor",
@@ -162,20 +216,20 @@ Ok(TestParsedGraphQLQuery(
           )),
         ), FieldNode(
           position: Pos(
-            line: 18,
+            line: 22,
             column: 9,
           ),
           name: "successor",
           connections: [
             (FieldConnection(
               position: Pos(
-                line: 19,
+                line: 23,
                 column: 13,
               ),
               name: "value",
             ), FieldNode(
               position: Pos(
-                line: 19,
+                line: 23,
                 column: 13,
               ),
               name: "value",

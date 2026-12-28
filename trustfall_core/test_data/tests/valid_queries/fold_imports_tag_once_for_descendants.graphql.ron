@@ -1,6 +1,8 @@
 TestGraphQLQuery (
     // Both deeply nested consumers share one import on the first predecessor fold.
     // The later sibling fold needs its own import of the same field.
+    // The innermost folds inherit `bound` but import `local_name` separately.
+    // Between those folds, `bound` must be the parent context's only imported tag.
     // The results are below=[[[1]]], above=[[[3]]], and sibling=[3].
     schema_name: "numbers",
     query: r#"
@@ -10,11 +12,15 @@ TestGraphQLQuery (
 
         predecessor @fold {
             successor @fold {
+                name @tag(name: "local_name")
+
                 predecessor @fold {
+                    name @filter(op: "!=", value: ["%local_name"])
                     value @filter(op: "<", value: ["%bound"]) @output(name: "below")
                 }
 
                 successor @fold {
+                    name @filter(op: "!=", value: ["%local_name"])
                     value @filter(op: ">", value: ["%bound"]) @output(name: "above")
                 }
             }

@@ -51,6 +51,14 @@ Ok(TestIRQuery(
                             vid: Vid(4),
                             type_name: "Number",
                             filters: [
+                              NotEquals(LocalField(
+                                field_name: "name",
+                                field_type: "String",
+                              ), Tag(ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )))),
                               LessThan(LocalField(
                                 field_name: "value",
                                 field_type: "Int",
@@ -70,6 +78,13 @@ Ok(TestIRQuery(
                           ),
                         },
                       ),
+                      imported_tags: [
+                        ContextField(ContextField(
+                          vertex_id: Vid(3),
+                          field_name: "name",
+                          field_type: "String",
+                        )),
+                      ],
                     ),
                     Eid(4): IRFold(
                       eid: Eid(4),
@@ -83,6 +98,14 @@ Ok(TestIRQuery(
                             vid: Vid(5),
                             type_name: "Number",
                             filters: [
+                              NotEquals(LocalField(
+                                field_name: "name",
+                                field_type: "String",
+                              ), Tag(ContextField(ContextField(
+                                vertex_id: Vid(3),
+                                field_name: "name",
+                                field_type: "String",
+                              )))),
                               GreaterThan(LocalField(
                                 field_name: "value",
                                 field_type: "Int",
@@ -102,6 +125,13 @@ Ok(TestIRQuery(
                           ),
                         },
                       ),
+                      imported_tags: [
+                        ContextField(ContextField(
+                          vertex_id: Vid(3),
+                          field_name: "name",
+                          field_type: "String",
+                        )),
+                      ],
                     ),
                   },
                 ),

@@ -296,7 +296,7 @@ impl<'a> DynamicallyResolvedValue<'a> {
     ) -> ContextOutcomeIterator<'vertex, VertexT, CandidateValue<FieldValue>> {
         let cloned_field_ref = field_ref.clone();
         let iterator = Box::new(contexts.map(move |ctx| {
-            let value = ctx.imported_tags[&cloned_field_ref].clone();
+            let value = ctx.imported_tag(&cloned_field_ref).clone();
             (ctx, value)
         }));
         let (field_name, field_type) = match field_ref {
