@@ -29,6 +29,9 @@ Ok(TestParsedGraphQLQuery(
           name: "name",
           output: [
             OutputDirective(),
+            OutputDirective(
+              name: Some("directory_name"),
+            ),
           ],
         )),
         (FieldConnection(
