@@ -10,12 +10,22 @@ use crate::util::BTreeMapTryInsertExt;
 
 use super::{Argument, Eid, IREdge, IRFold, IRQuery, IRQueryComponent, Type, Vid};
 
+/// A query indexed by vertex ID, edge ID, and output name.
+///
+/// Each [`Vid`] must identify a unique vertex across the query. Each [`Eid`]
+/// must identify a unique edge or fold. Callers must uphold the traversal
+/// rules of [`IRQueryComponent`].
+///
+/// All three indexes must match those produced by indexing [`Self::ir_query`].
+/// Deserializing an `IndexedQuery` bypasses indexing entirely.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexedQuery {
     pub ir_query: IRQuery,
 
+    /// Each key identifies a vertex in the associated component.
     pub vids: BTreeMap<Vid, Arc<IRQueryComponent>>,
 
+    /// Each key must equal the `eid` of the corresponding edge or fold.
     pub eids: BTreeMap<Eid, EdgeKind>,
 
     pub outputs: BTreeMap<Arc<str>, Output>,
@@ -39,17 +49,15 @@ impl TryFrom<IRQuery> for IndexedQuery {
     type Error = InvalidIRQueryError;
 
     fn try_from(ir_query: IRQuery) -> Result<Self, Self::Error> {
-        // desired property:
-        // - queries may be safely executed with edges expanded in increasing Eid order,
-        //   such that once a component has begun executing, it is fully completed before
-        //   execution moves back to its parent component (if any)
+        // Traversal in increasing `Eid` order must let each parent context finish
+        // before advancing to the next step. A fold can determine its
+        // result without consuming every element.
         //
-        // invariants sufficient for the above:
+        // The frontend guarantees these properties.
         // - the edge with Eid i points to vertex with Vid i+1
-        // - in every component, every vertex is used in an edge in that component
+        // - each non-root vertex is the destination of an edge in its component
         // - non-fold edges use vertices from the same component
-        // - fold edges use vertices where the "to" vertex is in the fold component
-        //   which is contained in the "from" vertex
+        // - a fold starts in one component and ends at the root of its child component
         // - every edge is expanded such that the vids increase in the from->to direction
         // - fold edges have a lower Eid than any of the edges within their component
         // - for any component, the Eids of the edges within it and its (recursive) subcomponents
@@ -57,9 +65,8 @@ impl TryFrom<IRQuery> for IndexedQuery {
         //   Eid of low-1, and every Eid in that interval is occupied by some edge in
         //   the component or one of its (recursive) subcomponents
         // - vertices containing tagged values are always expanded into before the tag is used
-        //   (i.e. the edge with the tagged value vertex as its "to" side has a lower Eid than
-        //    the edge with the filtering vertex as its "to" side)
-        // TODO: most of the above
+        //   (a filter may also use a tag defined on its own vertex)
+        // TODO: Check the remaining traversal requirements of `IRQueryComponent`.
         let mut vids = Default::default();
         let mut eids = Default::default();
         let mut outputs = Default::default();

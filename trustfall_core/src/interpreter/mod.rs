@@ -522,6 +522,10 @@ pub trait Adapter<'vertex> {
     /// or [`Arc`] to make cloning it cheaper since that's a fairly common operation
     /// when queries are evaluated.
     ///
+    /// Between resolver calls, Trustfall may keep the active vertex or use a clone
+    /// saved before an earlier call. Query results must be the same either way.
+    /// Interior mutability is fine for caches that affect only performance.
+    ///
     /// [rc]: std::rc::Rc
     type Vertex: Clone + Debug + 'vertex;
 

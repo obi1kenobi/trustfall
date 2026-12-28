@@ -25,6 +25,8 @@ pub(super) struct QueryCarrier {
     pub(in crate::interpreter) query: Option<InterpretedQuery>,
 }
 
+/// Executes an [`IndexedQuery`]. Callers must ensure that each [`IRQueryComponent`]
+/// satisfies its traversal and ID requirements, even if indexing succeeded.
 #[allow(clippy::type_complexity)]
 pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     adapter: Arc<AdapterT>,
