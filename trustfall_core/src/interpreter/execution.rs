@@ -1212,23 +1212,20 @@ fn activate_for_recursion<'query, V: Clone + Debug + 'query>(
     // `ensure_unsuspended()` pops one entry for every result with no active
     // vertex. `ensure_suspended()` saves only present vertices, so we must
     // save `None` ourselves for a missing source.
-    //
-    // Traversal visits each `@optional` subtree consecutively. If the source
-    // is missing, we're still inside the missing subtree, so `active_vertex`
-    // is already `None` before activation.
-    let marked = iterator.map(|mut context| {
+    fn mark_missing_source<V>(mut context: DataContext<V>) -> DataContext<V> {
         if context.active_vertex.is_none() {
             context.suspended_vertices.push(None);
         }
         context
-    });
+    }
 
-    // Passing `Box::new(marked)` to `activate_if_needed()` would allocate
-    // a second box when switching vertices.
+    // Using `activate_if_needed()` here would allocate a second box
+    // when switching vertices.
     if active_vid == source_vid {
-        Box::new(marked)
+        Box::new(iterator.map(mark_missing_source))
     } else {
-        Box::new(marked.map(move |context| context.activate_vertex(&source_vid)))
+        let activated = iterator.map(move |context| context.activate_vertex(&source_vid));
+        Box::new(activated.map(mark_missing_source))
     }
 }
 

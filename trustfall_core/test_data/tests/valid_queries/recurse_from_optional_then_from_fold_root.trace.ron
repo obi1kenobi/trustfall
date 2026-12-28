@@ -145,9 +145,6 @@ TestInterpreterOutputTrace(
             Vid(3): None,
             Vid(4): None,
           },
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(21): TraceOp(
@@ -160,9 +157,6 @@ TestInterpreterOutputTrace(
             Vid(3): None,
             Vid(4): None,
           },
-          suspended_vertices: [
-            None,
-          ],
         ))),
       ),
       Opid(22): TraceOp(
@@ -266,9 +260,6 @@ TestInterpreterOutputTrace(
             Vid(4): None,
             Vid(5): Some(Neither(NeitherNumber(0))),
           },
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(41): TraceOp(
@@ -282,9 +273,6 @@ TestInterpreterOutputTrace(
             Vid(4): None,
             Vid(5): Some(Neither(NeitherNumber(0))),
           },
-          suspended_vertices: [
-            None,
-          ],
         ), Int64(0))),
       ),
       Opid(42): TraceOp(
@@ -301,9 +289,6 @@ TestInterpreterOutputTrace(
           values: [
             Int64(0),
           ],
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(43): TraceOp(
@@ -319,9 +304,6 @@ TestInterpreterOutputTrace(
           },
           values: [
             Int64(0),
-          ],
-          suspended_vertices: [
-            None,
           ],
         ), Null)),
       ),
@@ -340,9 +322,6 @@ TestInterpreterOutputTrace(
             Int64(0),
             Null,
           ],
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(45): TraceOp(
@@ -359,9 +338,6 @@ TestInterpreterOutputTrace(
           values: [
             Int64(0),
             Null,
-          ],
-          suspended_vertices: [
-            None,
           ],
         ), Int64(0))),
       ),
@@ -391,9 +367,6 @@ TestInterpreterOutputTrace(
             Vid(4): None,
             Vid(5): Some(Neither(NeitherNumber(1))),
           },
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(50): TraceOp(
@@ -407,9 +380,6 @@ TestInterpreterOutputTrace(
             Vid(4): None,
             Vid(5): Some(Neither(NeitherNumber(1))),
           },
-          suspended_vertices: [
-            None,
-          ],
         ), Int64(0))),
       ),
       Opid(51): TraceOp(
@@ -426,9 +396,6 @@ TestInterpreterOutputTrace(
           values: [
             Int64(0),
           ],
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(52): TraceOp(
@@ -444,9 +411,6 @@ TestInterpreterOutputTrace(
           },
           values: [
             Int64(0),
-          ],
-          suspended_vertices: [
-            None,
           ],
         ), Null)),
       ),
@@ -465,9 +429,6 @@ TestInterpreterOutputTrace(
             Int64(0),
             Null,
           ],
-          suspended_vertices: [
-            None,
-          ],
         )),
       ),
       Opid(54): TraceOp(
@@ -484,9 +445,6 @@ TestInterpreterOutputTrace(
           values: [
             Int64(0),
             Null,
-          ],
-          suspended_vertices: [
-            None,
           ],
         ), Int64(1))),
       ),

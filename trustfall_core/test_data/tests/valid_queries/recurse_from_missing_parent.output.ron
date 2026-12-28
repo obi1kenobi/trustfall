@@ -1,0 +1,21 @@
+TestInterpreterOutputData(
+  schema_name: "numbers",
+  outputs: {
+    "recursive_value": Output(
+      name: "recursive_value",
+      value_type: "Int",
+      vid: Vid(4),
+    ),
+    "successor_value": Output(
+      name: "successor_value",
+      value_type: "Int",
+      vid: Vid(3),
+    ),
+  },
+  results: [
+    {
+      "recursive_value": Null,
+      "successor_value": Null,
+    },
+  ],
+)

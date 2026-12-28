@@ -1,0 +1,21 @@
+TestGraphQLQuery (
+    // Zero has no predecessor. Both `predecessor @optional` and the required
+    // `successor` inside it leave the row with no active vertex.
+    // `@recurse` must preserve the row when it returns to the missing predecessor.
+    schema_name: "numbers",
+    query: r#"
+{
+    Zero {
+        predecessor @optional {
+            successor {
+                successor_value: value @output
+            }
+
+            predecessor @recurse(depth: 1) {
+                recursive_value: value @output
+            }
+        }
+    }
+}"#,
+    arguments: {},
+)

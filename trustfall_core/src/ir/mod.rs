@@ -118,11 +118,6 @@ impl<'a> Index<&'a str> for EdgeParameters {
 /// traversal order. If the edge is missing, the interpreter still knows the
 /// active `Vid` even though there is no data vertex.
 ///
-/// Before activating its source, `@recurse` saves a marker if the active
-/// vertex is absent. Keeping the subtree together ensures that whenever
-/// the source is missing, the active vertex is already absent and the
-/// interpreter saves the marker needed to restore `None` after recursion.
-///
 /// A filter may use only tags defined on its own vertex or earlier in the
 /// same component or an enclosing one. A fold imports the tags listed in
 /// [`IRFold::imported_tags`] before visiting its body. The fold's post-filters
