@@ -1,0 +1,8 @@
+Err(MultipleOutputsWithSameName(DuplicatedNamesConflict(
+  duplicates: {
+    "size": [
+      ("predecessor", "@fold.count"),
+      ("divisor", "@fold.count"),
+    ],
+  },
+)))

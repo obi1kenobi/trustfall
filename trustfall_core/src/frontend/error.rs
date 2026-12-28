@@ -282,7 +282,8 @@ impl FilterTypeError {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct DuplicatedNamesConflict {
-    // duplicate output name -> vec (type name, field name) being output under that name
+    // Each duplicate output name maps to the fields that produce it.
+    // Properties use (type name, property name) and fold counts use (edge name, "@fold.count").
     // TODO: it may be better to replace the type name with the edge used to get to the type,
     //       and ideally also add span / Pos info pointing to the specific thing that's the problem.
     pub duplicates: BTreeMap<String, Vec<(String, String)>>,

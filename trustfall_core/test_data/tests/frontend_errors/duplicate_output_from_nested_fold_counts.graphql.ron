@@ -1,0 +1,12 @@
+TestGraphQLQuery (
+    schema_name: "numbers",
+    query: r#"
+{
+    Four {
+        divisor @fold @transform(op: "count") @output(name: "size") {
+            predecessor @fold @transform(op: "count") @output(name: "size")
+        }
+    }
+}"#,
+    arguments: {},
+)
