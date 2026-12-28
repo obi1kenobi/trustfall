@@ -603,7 +603,7 @@ dependencies = [
  "ron",
  "serde",
  "serde_json",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "trustfall",
  "yaml-rust",
 ]
@@ -1003,7 +1003,7 @@ dependencies = [
  "http 1.6.0",
  "indexmap 2.15.0",
  "slab",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tokio-util",
  "tracing",
 ]
@@ -1174,7 +1174,7 @@ dependencies = [
  "itoa 1.0.19",
  "pin-project-lite",
  "smallvec 1.16.7",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "want 0.3.2",
 ]
 
@@ -1188,7 +1188,7 @@ dependencies = [
  "hyper 1.13.1",
  "hyper-util",
  "rustls 0.23.49",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tokio-rustls",
  "tower-service",
  "webpki-roots 1.0.12",
@@ -1228,7 +1228,7 @@ dependencies = [
  "socket2",
  "sync_wrapper",
  "system-configuration",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tower-service",
  "tracing",
  "windows-registry",
@@ -1614,9 +1614,9 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libm"
@@ -1935,7 +1935,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded 0.7.1",
  "thiserror 1.0.69",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "url 2.5.9",
  "uuid 1.29.3",
 ]
@@ -2294,7 +2294,7 @@ dependencies = [
  "rustls 0.23.49",
  "socket2",
  "thiserror 2.0.21",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tracing",
  "web-time",
 ]
@@ -2628,7 +2628,7 @@ dependencies = [
  "serde_json",
  "serde_urlencoded 0.7.1",
  "sync_wrapper",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tokio-rustls",
  "tower",
  "tower-http",
@@ -2671,7 +2671,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sync_wrapper",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tokio-rustls",
  "tower",
  "tower-http",
@@ -2726,7 +2726,7 @@ dependencies = [
  "reqwest-middleware",
  "retry-policies",
  "thiserror 1.0.69",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tracing",
  "wasm-timer",
 ]
@@ -3541,16 +3541,16 @@ dependencies = [
 
 [[package]]
 name = "tokio"
-version = "1.54.2"
+version = "1.55.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f7702d3d4e86c25d85d951165f46c3ca888d603a63ed730268bec62f60d67312"
+checksum = "ecb21a858e7bdbe77dd1bc4a733743458aa1264d26f127ee7de297c57de2af1e"
 dependencies = [
  "bytes 1.12.2",
  "libc",
  "mio 1.2.6",
  "pin-project-lite",
  "socket2",
- "windows-sys 0.61.2",
+ "windows-link 0.101.0",
 ]
 
 [[package]]
@@ -3621,7 +3621,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls 0.23.49",
- "tokio 1.54.2",
+ "tokio 1.55.0",
 ]
 
 [[package]]
@@ -3688,7 +3688,7 @@ dependencies = [
  "futures-sink",
  "libc",
  "pin-project-lite",
- "tokio 1.54.2",
+ "tokio 1.55.0",
 ]
 
 [[package]]
@@ -3740,7 +3740,7 @@ dependencies = [
  "futures-util",
  "pin-project-lite",
  "sync_wrapper",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "tower-layer",
  "tower-service",
 ]
@@ -4140,7 +4140,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5e14e0327cb5368ad60ccb22d04a9827a693c95a926d8d125e9fa39e0baec501"
 dependencies = [
  "js-sys",
- "tokio 1.54.2",
+ "tokio 1.55.0",
  "wasm-bindgen",
 ]
 
