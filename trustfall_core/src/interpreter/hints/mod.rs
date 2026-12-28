@@ -133,7 +133,6 @@ impl InternalVertexInfo for ResolveInfo {
             execution_frontier: self.execution_frontier(),
             starting_vertex: self.current_vid,
             neighbor_vertex: edge.to_vid,
-            neighbor_path: vec![edge.eid],
             within_optional_scope: edge.optional,
             locally_non_binding_filters: check_locally_non_binding_filters_for_edge(edge),
         };
@@ -157,7 +156,6 @@ impl InternalVertexInfo for ResolveInfo {
             execution_frontier: self.execution_frontier(),
             starting_vertex: self.current_vid,
             neighbor_vertex: fold.to_vid,
-            neighbor_path: vec![fold.eid],
             within_optional_scope: !at_least_one_element_required,
             locally_non_binding_filters: false,
         };
@@ -248,7 +246,6 @@ impl ResolveEdgeInfo {
                         execution_frontier: Bound::Excluded(self.target_vid),
                         starting_vertex: self.origin_vid(),
                         neighbor_vertex: regular.to_vid,
-                        neighbor_path: vec![eid],
                         within_optional_scope: regular.optional,
                         locally_non_binding_filters: check_locally_non_binding_filters_for_edge(
                             regular,
@@ -286,7 +283,6 @@ impl ResolveEdgeInfo {
                         execution_frontier: Bound::Excluded(self.target_vid),
                         starting_vertex: self.origin_vid(),
                         neighbor_vertex: fold.to_vid,
-                        neighbor_path: vec![eid],
                         within_optional_scope,
                         locally_non_binding_filters: false,
                     },
@@ -361,7 +357,6 @@ pub struct NeighborInfo {
     execution_frontier: Bound<Vid>, // how far query execution has progressed
     starting_vertex: Vid,
     neighbor_vertex: Vid,
-    neighbor_path: Vec<Eid>,
 
     // Filtering operations (filters, required edges, etc.) don't bind inside an `@optional` scope,
     // to ensure that optional-then-filter semantics are upheld and avoid adapter footguns.
@@ -420,15 +415,11 @@ impl InternalVertexInfo for NeighborInfo {
     }
 
     fn make_non_folded_edge_info(&self, edge: &IREdge) -> EdgeInfo {
-        let mut neighbor_path = self.neighbor_path.clone();
-        neighbor_path.push(edge.eid);
-
         let neighboring_info = NeighborInfo {
             query: self.query.clone(),
             execution_frontier: self.execution_frontier,
             starting_vertex: self.starting_vertex,
             neighbor_vertex: edge.to_vid,
-            neighbor_path,
             within_optional_scope: self.within_optional_scope || edge.optional,
             locally_non_binding_filters: check_locally_non_binding_filters_for_edge(edge),
         };
@@ -447,14 +438,11 @@ impl InternalVertexInfo for NeighborInfo {
         let at_least_one_element_required =
             filters::fold_requires_at_least_one_element(&self.query.arguments, fold);
 
-        let mut neighbor_path = self.neighbor_path.clone();
-        neighbor_path.push(fold.eid);
         let neighboring_info = NeighborInfo {
             query: self.query.clone(),
             execution_frontier: self.execution_frontier,
             starting_vertex: self.starting_vertex,
             neighbor_vertex: fold.to_vid,
-            neighbor_path,
             within_optional_scope: self.within_optional_scope || !at_least_one_element_required,
             locally_non_binding_filters: false,
         };
