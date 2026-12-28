@@ -1,0 +1,12 @@
+Err(MultipleOutputsWithSameName(DuplicatedNamesConflict(
+  duplicates: {
+    "primeFactorcount": [
+      ("Composite", "value"),
+      ("primeFactor", "@fold.count"),
+    ],
+    "size": [
+      ("primeFactor", "@fold.count"),
+      ("divisor", "@fold.count"),
+    ],
+  },
+)))

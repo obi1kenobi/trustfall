@@ -280,9 +280,11 @@ pub fn make_ir_for_query(schema: &Schema, query: &Query) -> Result<IRQuery, Fron
 
     let all_outputs = output_handler.finish();
     if let Err(duplicates) = check_for_duplicate_output_names(all_outputs) {
-        let all_vertices = collect_ir_vertices(&root_component);
-        let errs = make_duplicated_output_names_error(&all_vertices, duplicates);
-        errors.extend(errs);
+        errors.extend(make_duplicated_output_names_error(
+            &root_component.vertices,
+            &root_component.folds,
+            duplicates,
+        ));
     }
 
     if errors.is_empty() {
@@ -295,24 +297,6 @@ pub fn make_ir_for_query(schema: &Schema, query: &Query) -> Result<IRQuery, Fron
     } else {
         Err(errors.into())
     }
-}
-
-fn collect_ir_vertices(root_component: &IRQueryComponent) -> BTreeMap<Vid, IRVertex> {
-    let mut result = Default::default();
-    collect_ir_vertices_recursive_step(&mut result, root_component);
-    result
-}
-
-fn collect_ir_vertices_recursive_step(
-    result: &mut BTreeMap<Vid, IRVertex>,
-    component: &IRQueryComponent,
-) {
-    result.extend(component.vertices.iter().map(|(k, v)| (*k, v.clone())));
-
-    component
-        .folds
-        .values()
-        .for_each(move |fold| collect_ir_vertices_recursive_step(result, &fold.component))
 }
 
 fn fill_in_query_variables(
@@ -365,30 +349,48 @@ fn fill_in_query_variables(
     if errors.is_empty() { Ok(()) } else { Err(errors) }
 }
 
+fn collect_output_sources<'a>(
+    vertices: &'a BTreeMap<Vid, IRVertex>,
+    folds: &'a BTreeMap<Eid, Arc<IRFold>>,
+    vertex_types: &mut BTreeMap<Vid, &'a str>,
+    fold_edges: &mut BTreeMap<Eid, &'a str>,
+) {
+    vertex_types.extend(vertices.values().map(|vertex| (vertex.vid, vertex.type_name.as_ref())));
+    for (eid, fold) in folds {
+        fold_edges.insert(*eid, &fold.edge_name);
+        collect_output_sources(
+            &fold.component.vertices,
+            &fold.component.folds,
+            vertex_types,
+            fold_edges,
+        );
+    }
+}
+
 fn make_duplicated_output_names_error(
-    ir_vertices: &BTreeMap<Vid, IRVertex>,
+    vertices: &BTreeMap<Vid, IRVertex>,
+    folds: &BTreeMap<Eid, Arc<IRFold>>,
     duplicates: BTreeMap<Arc<str>, Vec<FieldRef>>,
 ) -> Vec<FrontendError> {
+    // A fold count is registered in the component containing the folded edge.
+    // We descend into folds for the query-wide check, where conflicting outputs
+    // can come from different components at any depth.
+    let mut vertex_types = BTreeMap::new();
+    let mut fold_edges = BTreeMap::new();
+    collect_output_sources(vertices, folds, &mut vertex_types, &mut fold_edges);
+
     let conflict_info = DuplicatedNamesConflict {
         duplicates: duplicates
             .iter()
             .map(|(k, fields)| {
                 let duplicate_values = fields
                     .iter()
-                    .map(|field| match field {
-                        FieldRef::ContextField(field) => {
-                            let vid = field.vertex_id;
-                            (ir_vertices[&vid].type_name.to_string(), field.field_name.to_string())
-                        }
-                        FieldRef::FoldSpecificField(field) => {
-                            let vid = field.fold_root_vid;
-                            match field.kind {
-                                FoldSpecificFieldKind::Count => (
-                                    ir_vertices[&vid].type_name.to_string(),
-                                    "fold count value".to_string(),
-                                ),
-                            }
-                        }
+                    .map(|field| {
+                        let source = match field {
+                            FieldRef::ContextField(field) => vertex_types[&field.vertex_id],
+                            FieldRef::FoldSpecificField(field) => fold_edges[&field.fold_eid],
+                        };
+                        (source.to_string(), field.field_name().to_string())
                     })
                     .collect();
                 (k.to_string(), duplicate_values)
@@ -561,7 +563,7 @@ where
     let component_outputs = match check_for_duplicate_output_names(maybe_duplicated_outputs) {
         Ok(outputs) => outputs,
         Err(duplicates) => {
-            return Err(make_duplicated_output_names_error(&ir_vertices, duplicates));
+            return Err(make_duplicated_output_names_error(&ir_vertices, &folds, duplicates));
         }
     };
 

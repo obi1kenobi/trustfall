@@ -1,0 +1,22 @@
+TestGraphQLQuery (
+    // The enclosing component reports its conflicts before the query-wide check.
+    // Only the two counts belong in the error for `size`, even though a property
+    // inside the `divisor` fold also uses that name.
+    schema_name: "numbers",
+    query: r#"
+{
+    Four {
+        primeFactorcount: value @output
+
+        primeFactor @fold @transform(op: "count")
+                    @output
+                    @output(name: "size")
+
+        divisor @fold @transform(op: "count")
+                @output(name: "size") {
+            size: value @output
+        }
+    }
+}"#,
+    arguments: {},
+)
