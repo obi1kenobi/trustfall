@@ -21,6 +21,9 @@ use super::{
 pub trait BasicAdapter<'vertex> {
     /// The type of vertices in the dataset this adapter queries.
     /// It's frequently a good idea to use an Rc<...> type for cheaper cloning here.
+    ///
+    /// As with [`Adapter::Vertex`], query results must be the same whether Trustfall
+    /// reuses the active vertex or supplies a previously saved clone.
     type Vertex: Typename + Clone + Debug + 'vertex;
 
     /// Produce an iterator of vertices for the specified starting edge.

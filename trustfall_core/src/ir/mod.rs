@@ -92,21 +92,57 @@ impl<'a> Index<&'a str> for EdgeParameters {
     }
 }
 
-/// A complete component of a query; may itself contain one or more components.
+/// A query's root selection or the body of a `@fold`.
 ///
-/// Contains information about the Vid where the component is rooted,
-/// as well as well as maps of all vertices, edges, folds, and outputs from this component.
+/// Each component records its root [`Vid`] and maps of its vertices, edges,
+/// folds, and property outputs. Each fold contains a child component and
+/// records its own [fold-specific outputs](IRFold::fold_specific_outputs).
+///
+/// # Traversal order
+///
+/// Within each component, traversal starts at [`Self::root`] and visits
+/// edges and folds together in increasing [`Eid`] order. Each step must
+/// start at the root or a vertex reached by an earlier edge in this component.
+/// Each step introduces a new vertex whose [`Vid`] must exceed the source's
+/// `Vid` and equal the step's `Eid` plus one. IDs may have gaps.
+/// Hints use `Vid` order to determine which tagged values are available.
+///
+/// An edge stays in this component and leaves its destination active.
+/// Every vertex except the root must be the destination of such an edge.
+/// A fold visits its destination as the root of a child component and
+/// leaves its source active in the parent. In `Eid` order, all steps in the
+/// child subtree must follow the fold and precede the parent's next step.
+/// Lazy evaluation can interleave resolver calls from different components.
+///
+/// An `@optional` edge and all steps in its subtree must be consecutive in
+/// traversal order. If the edge is missing, the interpreter still knows the
+/// active `Vid` even though there is no data vertex.
+///
+/// Before activating its source, `@recurse` saves a marker if the active
+/// vertex is absent. Keeping the subtree together ensures that whenever
+/// the source is missing, the active vertex is already absent and the
+/// interpreter saves the marker needed to restore `None` after recursion.
+///
+/// A filter may use only tags defined on its own vertex or earlier in the
+/// same component or an enclosing one. A fold imports the tags listed in
+/// [`IRFold::imported_tags`] before visiting its body. The fold's post-filters
+/// run in the parent component. A tag on the fold's count becomes available
+/// there after the fold.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IRQueryComponent {
     /// The [Vid] of the root, or entry point, of the component.
+    /// It must be a key in [`Self::vertices`].
     pub root: Vid,
 
+    /// Each key must equal the corresponding [`IRVertex::vid`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub vertices: BTreeMap<Vid, IRVertex>,
 
+    /// Each key must equal the corresponding [`IREdge::eid`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub edges: BTreeMap<Eid, Arc<IREdge>>,
 
+    /// Each key must equal the corresponding [`IRFold::eid`].
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub folds: BTreeMap<Eid, Arc<IRFold>>,
 
@@ -239,13 +275,16 @@ impl FoldSpecificFieldKind {
     }
 }
 
+/// A field of the fold identified by [`Self::fold_eid`].
+/// Its [`Self::fold_root_vid`] must equal that fold's [`IRFold::to_vid`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FoldSpecificField {
     // uniquely identifies the fold
     pub fold_eid: Eid,
 
-    // used to quickly check whether the fold exists at all,
-    // e.g. for "tagged parameter is optional and missing" purposes
+    // Hints use this ID to tell when the fold's count is available.
+    // Whether the fold lies in a missing `@optional` scope is recorded
+    // separately in the context's fold data under `fold_eid`.
     pub fold_root_vid: Vid,
 
     pub kind: FoldSpecificFieldKind,
