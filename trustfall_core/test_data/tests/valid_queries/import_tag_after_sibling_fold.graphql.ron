@@ -1,0 +1,22 @@
+TestGraphQLQuery (
+    // The first fold leaves the root active. The second must import `%value`
+    // from the tagged predecessor, then return to the root to expand the fold.
+    schema_name: "numbers",
+    query: r#"
+{
+    Two {
+        predecessor {
+            value @tag
+        }
+
+        successor @fold {
+            next: value @output
+        }
+
+        predecessor @fold {
+            matching: value @filter(op: "=", value: ["%value"]) @output
+        }
+    }
+}"#,
+    arguments: {},
+)
