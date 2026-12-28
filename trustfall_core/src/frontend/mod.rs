@@ -4,7 +4,7 @@ use std::{collections::BTreeMap, iter::successors, num::NonZeroUsize, sync::Arc}
 
 use async_graphql_parser::{
     Positioned,
-    types::{ExecutableDocument, FieldDefinition, TypeDefinition, TypeKind},
+    types::{ExecutableDocument, FieldDefinition, TypeKind},
 };
 use filters::make_filter_expr;
 use smallvec::SmallVec;
@@ -24,7 +24,7 @@ use crate::{
 };
 
 use self::{
-    error::{DuplicatedNamesConflict, FilterTypeError, FrontendError, ValidationError},
+    error::{DuplicatedNamesConflict, FilterTypeError, FrontendError},
     outputs::OutputHandler,
     tags::TagHandler,
     util::{ComponentPath, get_underlying_named_type},
@@ -91,17 +91,6 @@ fn get_field_types_from_schema(
     }
 
     unreachable!()
-}
-
-fn get_vertex_type_definition_from_schema<'a>(
-    schema: &'a Schema,
-    vertex_type_name: &str,
-) -> Result<&'a TypeDefinition, FrontendError> {
-    schema.vertex_types.get(vertex_type_name).ok_or_else(|| {
-        FrontendError::ValidationError(ValidationError::NonExistentType(
-            vertex_type_name.to_owned(),
-        ))
-    })
 }
 
 fn get_edge_definition_from_schema<'a>(
@@ -483,14 +472,14 @@ where
         errors.extend(e);
     }
 
-    let vertex_results = vertices.iter().map(|(vid, (uncoerced_type_name, field_node))| {
+    let vertex_results = vertices.into_iter().map(|(vid, (uncoerced_type_name, field_node))| {
         make_vertex(
             schema,
             &property_names_by_vertex,
             &properties,
             tags,
             component_path,
-            *vid,
+            vid,
             uncoerced_type_name,
             field_node,
         )
@@ -727,7 +716,7 @@ fn make_vertex<'query>(
     tags: &mut TagHandler<'_>,
     component_path: &ComponentPath,
     vid: Vid,
-    uncoerced_type_name: &Arc<str>,
+    uncoerced_type_name: Arc<str>,
     field_node: &'query FieldNode,
 ) -> Result<IRVertex, Vec<FrontendError>> {
     let mut errors: Vec<FrontendError> = vec![];
@@ -751,26 +740,6 @@ fn make_vertex<'query>(
         // TODO: If @tag on edges is allowed, tweak this.
         errors.push(FrontendError::UnsupportedEdgeTag(field_node.name.as_ref().to_owned()));
     }
-
-    let default_func = || {
-        Result::<(Arc<str>, Option<Arc<str>>), FrontendError>::Ok((
-            uncoerced_type_name.clone(),
-            None,
-        ))
-    };
-    let mapper_func = |coerced_to_type: Arc<str>| {
-        let coerced_type =
-            get_vertex_type_definition_from_schema(schema, coerced_to_type.as_ref())?;
-        Ok((coerced_type.name.node.as_ref().to_owned().into(), Some(uncoerced_type_name.clone())))
-    };
-    let (type_name, coerced_from_type) =
-        match field_node.coerced_to.clone().map_or_else(default_func, mapper_func) {
-            Ok(x) => x,
-            Err(e) => {
-                errors.push(e);
-                return Err(errors);
-            }
-        };
 
     let mut filters = vec![];
     for &property_name in property_names_by_vertex.get(&vid).into_iter().flatten() {
@@ -799,6 +768,14 @@ fn make_vertex<'query>(
     }
 
     if errors.is_empty() {
+        // `validate_query_against_schema()` has already checked that the coercion target
+        // exists and implements the source interface.
+        let (type_name, coerced_from_type) = if let Some(coerced_to) = &field_node.coerced_to {
+            (coerced_to.clone(), Some(uncoerced_type_name))
+        } else {
+            (uncoerced_type_name, None)
+        };
+
         Ok(IRVertex { vid, type_name, coerced_from_type, filters })
     } else {
         Err(errors)
