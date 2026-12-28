@@ -77,23 +77,10 @@ impl Display for TypeParseError {
 
 impl std::error::Error for TypeParseError {}
 
-static STRING_TYPE_NAME: &str = "String";
-static INT_TYPE_NAME: &str = "Int";
-static FLOAT_TYPE_NAME: &str = "Float";
-static BOOLEAN_TYPE_NAME: &str = "Boolean";
-
 static STRING_TYPE_NAME_ARC: OnceLock<Arc<str>> = OnceLock::new();
 static INT_TYPE_NAME_ARC: OnceLock<Arc<str>> = OnceLock::new();
-
-#[inline]
-fn get_string_type_name_arc() -> &'static Arc<str> {
-    STRING_TYPE_NAME_ARC.get_or_init(|| Arc::from(STRING_TYPE_NAME))
-}
-
-#[inline]
-fn get_int_type_name_arc() -> &'static Arc<str> {
-    INT_TYPE_NAME_ARC.get_or_init(|| Arc::from(INT_TYPE_NAME))
-}
+static FLOAT_TYPE_NAME_ARC: OnceLock<Arc<str>> = OnceLock::new();
+static BOOLEAN_TYPE_NAME_ARC: OnceLock<Arc<str>> = OnceLock::new();
 
 impl Type {
     /// Parses a string type representation into a new [`Type`].
@@ -114,13 +101,15 @@ impl Type {
     }
 
     fn from_name_and_modifiers(base_type: &str, modifiers: Modifiers) -> Self {
-        match base_type {
-            "String" => Self { base: Arc::clone(get_string_type_name_arc()), modifiers },
-            "Int" => Self { base: Arc::clone(get_int_type_name_arc()), modifiers },
-            "Float" => Self { base: Arc::from(FLOAT_TYPE_NAME), modifiers },
-            "Boolean" => Self { base: Arc::from(BOOLEAN_TYPE_NAME), modifiers },
-            _ => Self { base: base_type.to_string().into(), modifiers },
-        }
+        let cache = match base_type {
+            "String" => &STRING_TYPE_NAME_ARC,
+            "Int" => &INT_TYPE_NAME_ARC,
+            "Float" => &FLOAT_TYPE_NAME_ARC,
+            "Boolean" => &BOOLEAN_TYPE_NAME_ARC,
+            _ => return Self { base: base_type.into(), modifiers },
+        };
+        let base = Arc::clone(cache.get_or_init(|| Arc::from(base_type)));
+        Self { base, modifiers }
     }
 
     /// Creates an individual [`Type`], not a list.

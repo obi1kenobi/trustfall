@@ -18,7 +18,6 @@ use crate::{
         Argument, ContextField, EdgeParameters, Eid, FieldRef, FieldValue, FoldSpecificField,
         FoldSpecificFieldKind, IREdge, IRFold, IRQuery, IRQueryComponent, IRVertex, IndexedQuery,
         LocalField, Operation, Recursive, TYPENAME_META_FIELD, TransformationKind, Type, Vid,
-        get_typename_meta_field,
     },
     schema::{FieldOrigin, Schema, get_builtin_scalars},
     util::{BTreeMapTryInsertExt, TryCollectUniqueKey},
@@ -65,37 +64,29 @@ pub fn parse_doc(schema: &Schema, document: &ExecutableDocument) -> Result<IRQue
     make_ir_for_query(schema, &q)
 }
 
-fn get_field_name_and_type_from_schema<'a>(
-    defined_fields: &'a [Positioned<FieldDefinition>],
+fn get_field_types_from_schema(
+    defined_fields: &[Positioned<FieldDefinition>],
     field_node: &FieldNode,
-) -> (&'a str, Arc<str>, Arc<str>, Type) {
+) -> (Arc<str>, Arc<str>, Type) {
     if field_node.name.as_ref() == TYPENAME_META_FIELD {
-        let field_name = get_typename_meta_field();
-        return (
-            TYPENAME_META_FIELD,
-            field_name.clone(),
-            field_name.clone(),
-            Type::new_named_type("String", false),
-        );
+        // `fill_in_vertex_data()` recognizes this property by name, so the two
+        // type names are placeholders. Filters, tags, and outputs use `String!`.
+        let field_name = &field_node.name;
+        return (field_name.clone(), field_name.clone(), Type::new_named_type("String", false));
     }
 
     for defined_field in defined_fields {
         let field_name = &defined_field.node.name.node;
         let field_raw_type = &defined_field.node.ty.node;
         if field_name.as_ref() == field_node.name.as_ref() {
-            let pre_coercion_type_name: Arc<str> =
-                get_underlying_named_type(field_raw_type).to_string().into();
+            let field_type = Type::from_type(field_raw_type);
+            let pre_coercion_type_name: Arc<str> = field_type.base_type().into();
             let post_coercion_type_name = if let Some(coerced_to) = &field_node.coerced_to {
                 coerced_to.clone()
             } else {
                 pre_coercion_type_name.clone()
             };
-            return (
-                field_name,
-                pre_coercion_type_name,
-                post_coercion_type_name,
-                Type::from_type(field_raw_type),
-            );
+            return (pre_coercion_type_name, post_coercion_type_name, field_type);
         }
     }
 
@@ -249,12 +240,12 @@ pub fn make_ir_for_query(schema: &Schema, query: &Query) -> Result<IRQuery, Fron
 
     let mut errors: Vec<FrontendError> = vec![];
 
-    let (root_field_name, root_field_pre_coercion_type, root_field_post_coercion_type, _) =
-        get_field_name_and_type_from_schema(&schema.query_type.fields, &query.root_field);
+    let (root_field_pre_coercion_type, root_field_post_coercion_type, _) =
+        get_field_types_from_schema(&schema.query_type.fields, &query.root_field);
     let starting_vid = vid_maker.next().unwrap();
 
     let root_parameters = make_edge_parameters(
-        get_edge_definition_from_schema(schema, schema.query_type_name(), root_field_name),
+        get_edge_definition_from_schema(schema, schema.query_type_name(), &query.root_field.name),
         &query.root_connection.arguments,
     );
 
@@ -305,7 +296,7 @@ pub fn make_ir_for_query(schema: &Schema, query: &Query) -> Result<IRQuery, Fron
 
     if errors.is_empty() {
         Ok(IRQuery {
-            root_name: root_field_name.into(),
+            root_name: query.root_field.name.clone(),
             root_parameters: root_parameters.unwrap(),
             root_component: root_component.into(),
             variables,
@@ -455,13 +446,15 @@ where
     let mut edges: BTreeMap<Eid, (Vid, Vid, &'query FieldConnection)> = Default::default();
 
     // Vid -> vec of property names at that vertex used in the query
-    let mut property_names_by_vertex: BTreeMap<Vid, Vec<Arc<str>>> = Default::default();
+    // Iterating `properties` would apply filters in name order instead of first-seen order.
+    // Borrow each `Arc` from the query so filters can share the name without copying it.
+    let mut property_names_by_vertex: BTreeMap<Vid, Vec<&'query Arc<str>>> = Default::default();
 
-    // (Vid, property name) -> (property name, property type, nodes that represent the property)
+    // (Vid, property name) -> (property type, nodes that represent the property)
     #[allow(clippy::type_complexity)]
     let mut properties: BTreeMap<
-        (Vid, Arc<str>),
-        (Arc<str>, Type, SmallVec<[&'query FieldNode; 1]>),
+        (Vid, &'query Arc<str>),
+        (Type, SmallVec<[&'query FieldNode; 1]>),
     > = Default::default();
 
     output_handler.begin_subcomponent();
@@ -731,8 +724,8 @@ fn get_recurse_implicit_coercion(
 #[allow(clippy::type_complexity)]
 fn make_vertex<'query>(
     schema: &Schema,
-    property_names_by_vertex: &BTreeMap<Vid, Vec<Arc<str>>>,
-    properties: &BTreeMap<(Vid, Arc<str>), (Arc<str>, Type, SmallVec<[&'query FieldNode; 1]>)>,
+    property_names_by_vertex: &BTreeMap<Vid, Vec<&'query Arc<str>>>,
+    properties: &BTreeMap<(Vid, &'query Arc<str>), (Type, SmallVec<[&'query FieldNode; 1]>)>,
     tags: &mut TagHandler<'_>,
     component_path: &ComponentPath,
     vid: Vid,
@@ -782,9 +775,8 @@ fn make_vertex<'query>(
         };
 
     let mut filters = vec![];
-    for property_name in property_names_by_vertex.get(&vid).into_iter().flatten() {
-        let (_, property_type, property_fields) =
-            properties.get(&(vid, property_name.clone())).unwrap();
+    for &property_name in property_names_by_vertex.get(&vid).into_iter().flatten() {
+        let (property_type, property_fields) = properties.get(&(vid, property_name)).unwrap();
 
         for property_field in property_fields.iter() {
             for filter_directive in property_field.filter.iter() {
@@ -825,8 +817,8 @@ fn fill_in_vertex_data<'schema, 'query, V, E>(
     vertices: &mut BTreeMap<Vid, (Arc<str>, &'query FieldNode)>,
     edges: &mut BTreeMap<Eid, (Vid, Vid, &'query FieldConnection)>,
     folds: &mut BTreeMap<Eid, Arc<IRFold>>,
-    property_names_by_vertex: &mut BTreeMap<Vid, Vec<Arc<str>>>,
-    properties: &mut BTreeMap<(Vid, Arc<str>), (Arc<str>, Type, SmallVec<[&'query FieldNode; 1]>)>,
+    property_names_by_vertex: &mut BTreeMap<Vid, Vec<&'query Arc<str>>>,
+    properties: &mut BTreeMap<(Vid, &'query Arc<str>), (Type, SmallVec<[&'query FieldNode; 1]>)>,
     component_path: &mut ComponentPath,
     output_handler: &mut OutputHandler<'query>,
     tags: &mut TagHandler<'query>,
@@ -848,12 +840,8 @@ where
     let defined_fields = get_vertex_field_definitions(schema, post_coercion_type.as_ref());
 
     for (connection, subfield) in &current_field.connections {
-        let (
-            subfield_name,
-            subfield_pre_coercion_type,
-            subfield_post_coercion_type,
-            subfield_raw_type,
-        ) = get_field_name_and_type_from_schema(defined_fields, subfield);
+        let (subfield_pre_coercion_type, subfield_post_coercion_type, subfield_raw_type) =
+            get_field_types_from_schema(defined_fields, subfield);
         if schema.vertex_types.contains_key(subfield_post_coercion_type.as_ref()) {
             // Processing an edge.
 
@@ -944,7 +932,7 @@ where
             output_handler.end_nested_scope(next_vid);
         } else if get_builtin_scalars().contains(subfield_post_coercion_type.as_ref())
             || schema.scalars.contains_key(subfield_post_coercion_type.as_ref())
-            || subfield_name == TYPENAME_META_FIELD
+            || subfield.name.as_ref() == TYPENAME_META_FIELD
         {
             // Processing a property.
 
@@ -972,22 +960,15 @@ where
                 ));
             }
 
-            let subfield_name: Arc<str> = subfield_name.into();
-            let key = (current_vid, subfield_name.clone());
-            properties
-                .entry(key)
-                .and_modify(|(prior_name, prior_type, subfields)| {
-                    assert_eq!(subfield_name.as_ref(), prior_name.as_ref());
+            let (property_type, _) = properties
+                .entry((current_vid, &subfield.name))
+                .and_modify(|(prior_type, subfields)| {
                     assert_eq!(&subfield_raw_type, prior_type);
                     subfields.push(subfield);
                 })
                 .or_insert_with(|| {
-                    property_names_by_vertex
-                        .entry(current_vid)
-                        .or_default()
-                        .push(subfield_name.clone());
-
-                    (subfield_name, subfield_raw_type.clone(), SmallVec::from([subfield]))
+                    property_names_by_vertex.entry(current_vid).or_default().push(&subfield.name);
+                    (subfield_raw_type, SmallVec::from([subfield]))
                 });
 
             for output_directive in &subfield.output {
@@ -995,7 +976,7 @@ where
                 let field_ref = FieldRef::ContextField(ContextField {
                     vertex_id: current_vid,
                     field_name: subfield.name.clone(),
-                    field_type: subfield_raw_type.clone(),
+                    field_type: property_type.clone(),
                 });
 
                 // The output's name can be either explicit or local (i.e. implicitly prefixed).
@@ -1034,7 +1015,7 @@ where
                 let tag_field = ContextField {
                     vertex_id: current_vid,
                     field_name: subfield.name.clone(),
-                    field_type: subfield_raw_type.clone(),
+                    field_type: property_type.clone(),
                 };
 
                 // TODO: handle tags on non-fold-related transformed fields here
@@ -1045,7 +1026,7 @@ where
                 }
             }
         } else {
-            unreachable!("field name: {}", subfield_name);
+            unreachable!("field name: {}", subfield.name);
         }
     }
 

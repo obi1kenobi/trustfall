@@ -22,12 +22,6 @@ pub mod value;
 
 pub(crate) const TYPENAME_META_FIELD: &str = "__typename";
 
-static TYPENAME_META_FIELD_ARC: OnceLock<Arc<str>> = OnceLock::new();
-
-pub(crate) fn get_typename_meta_field() -> &'static Arc<str> {
-    TYPENAME_META_FIELD_ARC.get_or_init(|| Arc::from(TYPENAME_META_FIELD))
-}
-
 /// Unique vertex ID identifying a specific vertex in a Trustfall query
 #[doc(alias("vertex", "node"))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
