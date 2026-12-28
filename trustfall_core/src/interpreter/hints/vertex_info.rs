@@ -99,19 +99,19 @@ pub trait VertexInfo: super::sealed::__Sealed {
 
     /// Returns info for the first not-yet-resolved edge by the given name.
     ///
-    /// Just a convenience wrapper over [`VertexInfo::edges_with_name()`].
+    /// Equivalent to taking the first item from [`VertexInfo::edges_with_name()`].
     fn first_edge(&self, name: &str) -> Option<EdgeInfo>;
 
     /// Returns an iterator of all not-yet-resolved edges by that name originating from this vertex.
     ///
-    /// This is the building block of [`VertexInfo::first_edge()`].
+    /// [`VertexInfo::first_edge()`] returns the first match without boxing the iterator.
     /// When possible, prefer using that method as it will lead to more readable code.
     fn edges_with_name<'a>(&'a self, name: &'a str) -> Box<dyn Iterator<Item = EdgeInfo> + 'a>;
 
     /// Returns an iterator of all not-yet-resolved edges by that name that are *mandatory*:
     /// this vertex must contain the edge, or its result set will be discarded.
     ///
-    /// This is the building block of [`VertexInfo::first_mandatory_edge()`].
+    /// [`VertexInfo::first_mandatory_edge()`] returns the first match without boxing the iterator.
     /// When possible, prefer using that method as it will lead to more readable code.
     fn mandatory_edges_with_name<'a>(
         &'a self,
@@ -362,41 +362,55 @@ impl<T: InternalVertexInfo + super::sealed::__Sealed> VertexInfo for T {
     }
 
     fn edges_with_name<'a>(&'a self, name: &'a str) -> Box<dyn Iterator<Item = EdgeInfo> + 'a> {
-        let component = self.current_component();
-        let current_vid = self.current_vertex().vid;
-
-        let non_folded_edges = component
-            .edges
-            .values()
-            .filter(move |edge| edge.from_vid == current_vid && edge.edge_name.as_ref() == name)
-            .map(|edge| self.make_non_folded_edge_info(edge.as_ref()));
-        let folded_edges = component
-            .folds
-            .values()
-            .filter(move |fold| fold.from_vid == current_vid && fold.edge_name.as_ref() == name)
-            .map(|fold| self.make_folded_edge_info(fold.as_ref()));
-
-        Box::new(non_folded_edges.chain(folded_edges))
+        Box::new(matching_edges(self, name))
     }
 
     fn mandatory_edges_with_name<'a>(
         &'a self,
         name: &'a str,
     ) -> Box<dyn Iterator<Item = EdgeInfo> + 'a> {
-        if self.non_binding_filters() {
-            Box::new(std::iter::empty())
-        } else {
-            Box::new(self.edges_with_name(name).filter(EdgeInfo::is_mandatory))
+        match matching_mandatory_edges(self, name) {
+            Some(edges) => Box::new(edges),
+            None => Box::new(std::iter::empty()),
         }
     }
 
     fn first_mandatory_edge(&self, name: &str) -> Option<EdgeInfo> {
-        self.mandatory_edges_with_name(name).next()
+        matching_mandatory_edges(self, name)?.next()
     }
 
     fn first_edge(&self, name: &str) -> Option<EdgeInfo> {
-        self.edges_with_name(name).next()
+        matching_edges(self, name).next()
     }
+}
+
+fn matching_edges(vertex: &impl InternalVertexInfo, name: &str) -> impl Iterator<Item = EdgeInfo> {
+    let component = vertex.current_component();
+    let current_vid = vertex.current_vertex().vid;
+
+    let non_folded_edges = component
+        .edges
+        .values()
+        .filter(move |edge| edge.from_vid == current_vid && edge.edge_name.as_ref() == name)
+        .map(|edge| vertex.make_non_folded_edge_info(edge.as_ref()));
+    let folded_edges = component
+        .folds
+        .values()
+        .filter(move |fold| fold.from_vid == current_vid && fold.edge_name.as_ref() == name)
+        .map(|fold| vertex.make_folded_edge_info(fold.as_ref()));
+
+    non_folded_edges.chain(folded_edges)
+}
+
+fn matching_mandatory_edges(
+    vertex: &impl InternalVertexInfo,
+    name: &str,
+) -> Option<impl Iterator<Item = EdgeInfo>> {
+    // When the source's filters don't bind, `is_mandatory()` rejects every edge.
+    // Returning `None` skips the scan and lets `mandatory_edges_with_name()`
+    // box a zero-sized empty iterator without allocating.
+    (!vertex.non_binding_filters())
+        .then(|| matching_edges(vertex, name).filter(EdgeInfo::is_mandatory))
 }
 
 fn filters_on_local_property<'a: 'b, 'b>(

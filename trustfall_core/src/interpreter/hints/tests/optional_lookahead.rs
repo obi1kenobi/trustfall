@@ -64,6 +64,48 @@ fn required_path_exposes_hints() {
 }
 
 #[test]
+fn first_mandatory_edge_skips_an_optional_edge_with_the_same_name() {
+    let query = r#"
+{
+    Four {
+        successor @optional {
+            successor {
+                value @output
+            }
+        }
+
+        successor @fold @transform(op: "count")
+                  @filter(op: ">", value: ["$zero"])
+    }
+}"#;
+    let adapter = TestAdapter {
+        on_starting_vertices: btreemap! {
+            vid(1) => TrackCalls::<ResolveInfoFn>::new_underlying(Box::new(|info| {
+                assert!(info.first_edge("predecessor").is_none());
+
+                let optional = info.first_edge("successor").expect("missing optional edge");
+                let mandatory = info.first_mandatory_edge("successor")
+                    .expect("missing mandatory fold");
+                assert_eq!(optional.eid(), eid(1));
+                assert_eq!(mandatory.eid(), eid(3));
+                assert!(info.mandatory_edges_with_name("successor").eq([mandatory]));
+
+                let target = optional.destination();
+                let nested = target.edges_with_name("successor").map(|edge| edge.eid());
+                assert!(nested.eq([eid(2)]));
+                assert!(target.mandatory_edges_with_name("successor").next().is_none());
+            })),
+        }
+        .into(),
+        ..Default::default()
+    };
+
+    let adapter =
+        run_query(adapter, query, btreemap! { Arc::from("zero") => FieldValue::Int64(0) });
+    assert_eq!(adapter.on_starting_vertices.borrow()[&vid(1)].calls, 1);
+}
+
+#[test]
 fn optional_scope_suppresses_hints_through_required_edges() {
     let query = r#"
 {
