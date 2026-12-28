@@ -24,6 +24,8 @@ pub trait BasicAdapter<'vertex> {
     ///
     /// As with [`Adapter::Vertex`], query results must be the same whether Trustfall
     /// reuses the active vertex or supplies a previously saved clone.
+    /// If the vertex type implements [`PartialEq`], neither this choice nor
+    /// state used only to save work may change which vertices compare equal.
     type Vertex: Typename + Clone + Debug + 'vertex;
 
     /// Produce an iterator of vertices for the specified starting edge.

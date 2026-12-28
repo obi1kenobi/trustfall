@@ -1,0 +1,31 @@
+TestGraphQLQuery (
+    // From 1, `predecessor @fold` reaches 0. Zero has no predecessor, so
+    // the first `@recurse` must preserve the row with no active vertex.
+    // The second `@recurse` must switch back to 0.
+    //
+    // From 2, `predecessor @fold` reaches 1 and `predecessor @optional` reaches 0.
+    // The first `@recurse` yields 0 and 1. The second must start at 1 for both.
+    //
+    // Keep `from_optional` alphabetically before `from_root` so output resolution
+    // also has to switch from a missing vertex to a present one.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 1, max: 2) {
+        predecessor @fold {
+            fold_root: value @output
+
+            predecessor @optional {
+                successor @recurse(depth: 1) {
+                    from_optional: value @output
+                }
+            }
+
+            successor @recurse(depth: 1) {
+                from_root: value @output
+            }
+        }
+    }
+}"#,
+    arguments: {},
+)

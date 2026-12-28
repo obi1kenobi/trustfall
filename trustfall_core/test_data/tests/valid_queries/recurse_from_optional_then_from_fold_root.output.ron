@@ -1,0 +1,56 @@
+TestInterpreterOutputData(
+  schema_name: "numbers",
+  outputs: {
+    "fold_root": Output(
+      name: "fold_root",
+      value_type: "[Int]!",
+      vid: Vid(2),
+    ),
+    "from_optional": Output(
+      name: "from_optional",
+      value_type: "[Int]!",
+      vid: Vid(4),
+    ),
+    "from_root": Output(
+      name: "from_root",
+      value_type: "[Int]!",
+      vid: Vid(5),
+    ),
+  },
+  results: [
+    {
+      "fold_root": List([
+        Int64(0),
+        Int64(0),
+      ]),
+      "from_optional": List([
+        Null,
+        Null,
+      ]),
+      "from_root": List([
+        Int64(0),
+        Int64(1),
+      ]),
+    },
+    {
+      "fold_root": List([
+        Int64(1),
+        Int64(1),
+        Int64(1),
+        Int64(1),
+      ]),
+      "from_optional": List([
+        Int64(0),
+        Int64(0),
+        Int64(1),
+        Int64(1),
+      ]),
+      "from_root": List([
+        Int64(1),
+        Int64(2),
+        Int64(1),
+        Int64(2),
+      ]),
+    },
+  ],
+)

@@ -524,7 +524,13 @@ pub trait Adapter<'vertex> {
     ///
     /// Between resolver calls, Trustfall may keep the active vertex or use a clone
     /// saved before an earlier call. Query results must be the same either way.
+    /// If the vertex type implements [`PartialEq`], the choice must not affect
+    /// vertex equality either.
+    ///
     /// Interior mutability is fine for caches that affect only performance.
+    /// For example, a resolver may store a computed property value on the vertex
+    /// for later calls to reuse. State used only to save work must not affect
+    /// which vertices compare equal, even when clones share that state.
     ///
     /// [rc]: std::rc::Rc
     type Vertex: Clone + Debug + 'vertex;
