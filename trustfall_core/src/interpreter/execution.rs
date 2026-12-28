@@ -51,7 +51,7 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     carrier.query = Some(resolve_info.into_inner());
 
     let component = &ir_query.root_component;
-    iterator = compute_component(adapter.clone(), &mut carrier, component, iterator);
+    iterator = compute_component(&adapter, &mut carrier, component, iterator);
 
     Ok(construct_outputs(adapter.as_ref(), &mut carrier, iterator))
 }
@@ -96,7 +96,7 @@ fn perform_coercion<'query, AdapterT: Adapter<'query>>(
 }
 
 fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
-    adapter: Arc<AdapterT>,
+    adapter: &Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
@@ -121,6 +121,10 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
         context.record_vertex(component_root_vid);
         context
     }));
+
+    if component.edges.is_empty() && component.folds.is_empty() {
+        return iterator;
+    }
 
     let mut visited_vids: BTreeSet<Vid> = btreeset! {component_root_vid};
 
@@ -148,11 +152,11 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
             assert!(to_vid_unvisited);
 
             iterator = compute_fold(
-                adapter.clone(),
+                adapter,
                 carrier,
                 &component.vertices[&fold.from_vid],
                 component,
-                fold.clone(),
+                fold,
                 iterator,
             );
 
@@ -449,11 +453,11 @@ fn component_has_outputs(component: &IRQueryComponent) -> bool {
 
 #[allow(unused_variables)]
 fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
-    adapter: Arc<AdapterT>,
+    adapter: &Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     expanding_from: &IRVertex,
     parent_component: &IRQueryComponent,
-    fold: Arc<IRFold>,
+    fold: &Arc<IRFold>,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
     // Get any imported tag values needed inside the fold component or one of its subcomponents.
@@ -531,10 +535,10 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     // These values are moved into the closure.
     let cloned_adapter = adapter.clone();
     let mut cloned_carrier = carrier.clone();
-    let fold_component = fold.component.clone();
     let fold_eid = fold.eid;
     let max_fold_size = get_max_fold_count_limit(carrier, fold.as_ref());
-    let has_element_outputs = component_has_outputs(&fold_component);
+    let has_element_outputs = component_has_outputs(&fold.component);
+    let has_outputs_in_fold = has_element_outputs || !fold.fold_specific_outputs.is_empty();
 
     // Queries that do not observe the fold count nor any fold contents may be able to
     // be optimized by only partially expanding the fold, just enough to check any filters
@@ -542,13 +546,12 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     //
     // For example, if `@filter(op: ">", value: ["$ten"])` is our only filter on the count
     // of the fold, we can stop computing the rest of the fold after seeing we have 11 elements.
-    let min_fold_size =
-        if let Some(min_fold_size) = get_min_fold_count_limit(carrier, fold.as_ref()) {
-            // Descendant outputs contribute one entry per element of every enclosing fold.
-            // Stopping early would incorrectly truncate those output lists
-            // even if this component has no outputs of its own.
-            let has_outputs_in_fold = has_element_outputs || !fold.fold_specific_outputs.is_empty();
-
+    //
+    // Of course this is only valid if there's no upper bound on the fold size we have to check.
+    let min_fold_size = if has_outputs_in_fold || max_fold_size.is_some() {
+        None
+    } else {
+        get_min_fold_count_limit(carrier, fold.as_ref()).filter(|_| {
             // A tag on this fold's count is defined in `parent_component`, outside the fold's
             // body. Tags are consumed only by filters, so every legal use is in one of three places:
             // 1. A vertex filter in `parent_component`.
@@ -588,10 +591,9 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                         && tagged_fold_count.kind == FoldSpecificFieldKind::Count
                 });
 
-            if !has_outputs_in_fold && !has_tag_on_fold_count { Some(min_fold_size) } else { None }
-        } else {
-            None
-        };
+            !has_tag_on_fold_count
+        })
+    };
 
     let moved_fold = fold.clone();
     let folded_iterator = edge_iterator.filter_map(move |(mut context, neighbors)| {
@@ -604,9 +606,9 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         }));
 
         let computed_iterator = compute_component(
-            cloned_adapter.clone(),
+            &cloned_adapter,
             &mut cloned_carrier,
-            &fold_component,
+            &moved_fold.component,
             neighbor_contexts,
         );
 
@@ -646,12 +648,16 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         );
     }
 
+    if !has_outputs_in_fold {
+        return post_filtered_iterator;
+    }
+
     // Compute the outputs from this fold.
     let output_names: Vec<_> = fold.component.outputs.keys().cloned().collect();
 
     let cloned_adapter = adapter.clone();
     let mut cloned_carrier = carrier.clone();
-    let fold_component = fold.component.clone();
+    let fold = fold.clone();
     let final_iterator = post_filtered_iterator.map(move |mut ctx| {
         let fold_elements = &ctx.folded_contexts[&fold_eid];
         debug_assert_eq!(
@@ -700,7 +706,7 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             // We need to make sure any outputs from any nested @fold components (recursively)
             // are set to the default value (empty list if the @fold existed and was empty,
             // null if it didn't exist because it was inside an @optional).
-            let mut queue: Vec<_> = fold_component.folds.values().collect();
+            let mut queue: Vec<_> = fold.component.folds.values().collect();
             while let Some(inner_fold) = queue.pop() {
                 for output in inner_fold.fold_specific_outputs.keys() {
                     folded_values.insert((inner_fold.eid, output.clone()), default_value.clone());
