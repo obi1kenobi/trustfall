@@ -1,0 +1,23 @@
+TestGraphQLQuery (
+    // Keep the tagged fold outputless to exercise the early return in `compute_fold()`.
+    // Compare counts outside `@optional` because a filter in an absent scope
+    // would pass even if the missing tag were mistaken for zero.
+    //
+    // Each number has one successor. For 0 the tag is absent, so the filter is skipped.
+    // For 1 the tagged count is zero, so the filter fails. For 2 both counts are one.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 0, max: 2) {
+        value @output
+
+        predecessor @optional {
+            predecessor @fold @transform(op: "count") @tag(name: "count")
+        }
+
+        successor @fold @transform(op: "count")
+                  @filter(op: "=", value: ["%count"])
+    }
+}"#,
+    arguments: {},
+)
