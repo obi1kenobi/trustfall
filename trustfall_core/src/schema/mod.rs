@@ -177,10 +177,10 @@ directive @transform(op: String!) repeatable on FIELD
                             let field_node = field.node;
                             let field_name = Arc::from(field_node.name.node.to_string());
 
-                            match fields
+                            let field = match fields
                                 .insert_or_error((type_name.clone(), field_name), field_node)
                             {
-                                Ok(_) => {}
+                                Ok(field) => field,
                                 Err(err) => {
                                     let (key, value) = err.entry.key();
                                     return Err(InvalidSchemaError::DuplicateFieldDefinition(
@@ -188,6 +188,21 @@ directive @transform(op: String!) repeatable on FIELD
                                         value.to_string(),
                                     ));
                                 }
+                            };
+
+                            if field.arguments.len() > 1
+                                && let Some(duplicate) = field
+                                    .arguments
+                                    .iter()
+                                    .map(|arg| &arg.node.name.node)
+                                    .duplicates()
+                                    .next()
+                            {
+                                return Err(InvalidSchemaError::DuplicateFieldParameterDefinition(
+                                    type_name.to_string(),
+                                    field.name.node.to_string(),
+                                    duplicate.to_string(),
+                                ));
                             }
                         }
                     }

@@ -1,0 +1,15 @@
+schema {
+    query: Query
+}
+
+type Query {
+    user(id: Int!): User
+}
+
+interface User {
+    friend(id: Int!, id: String!): User
+}
+
+type Member implements User {
+    friend(id: Int!): User
+}

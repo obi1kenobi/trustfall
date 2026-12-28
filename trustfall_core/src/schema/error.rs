@@ -134,6 +134,9 @@ pub enum InvalidSchemaError {
 
     #[error("Multiple types or intefaces with the name \"{0}\".")]
     DuplicateTypeOrInterfaceDefinition(String),
+
+    #[error("Field \"{1}\" on type \"{0}\" defines parameter \"{2}\" multiple times.")]
+    DuplicateFieldParameterDefinition(String, String, String),
 }
 
 impl From<Vec<InvalidSchemaError>> for InvalidSchemaError {

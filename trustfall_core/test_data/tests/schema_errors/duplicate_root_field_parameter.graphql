@@ -1,0 +1,11 @@
+schema {
+    query: Query
+}
+
+type Query {
+    users(first: Int, after: String, first: Int): [User!]!
+}
+
+type User {
+    name: String!
+}
