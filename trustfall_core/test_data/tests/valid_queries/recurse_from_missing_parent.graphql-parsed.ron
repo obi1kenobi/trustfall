@@ -1,0 +1,106 @@
+Ok(TestParsedGraphQLQuery(
+  schema_name: "numbers",
+  query: Query(
+    root_connection: FieldConnection(
+      position: Pos(
+        line: 3,
+        column: 5,
+      ),
+      name: "Zero",
+    ),
+    root_field: FieldNode(
+      position: Pos(
+        line: 3,
+        column: 5,
+      ),
+      name: "Zero",
+      connections: [
+        (FieldConnection(
+          position: Pos(
+            line: 4,
+            column: 9,
+          ),
+          name: "predecessor",
+          optional: Some(OptionalDirective()),
+        ), FieldNode(
+          position: Pos(
+            line: 4,
+            column: 9,
+          ),
+          name: "predecessor",
+          connections: [
+            (FieldConnection(
+              position: Pos(
+                line: 5,
+                column: 13,
+              ),
+              name: "successor",
+            ), FieldNode(
+              position: Pos(
+                line: 5,
+                column: 13,
+              ),
+              name: "successor",
+              connections: [
+                (FieldConnection(
+                  position: Pos(
+                    line: 6,
+                    column: 17,
+                  ),
+                  name: "value",
+                  alias: Some("successor_value"),
+                ), FieldNode(
+                  position: Pos(
+                    line: 6,
+                    column: 17,
+                  ),
+                  name: "value",
+                  alias: Some("successor_value"),
+                  output: [
+                    OutputDirective(),
+                  ],
+                )),
+              ],
+            )),
+            (FieldConnection(
+              position: Pos(
+                line: 9,
+                column: 13,
+              ),
+              name: "predecessor",
+              recurse: Some(RecurseDirective(
+                depth: 1,
+              )),
+            ), FieldNode(
+              position: Pos(
+                line: 9,
+                column: 13,
+              ),
+              name: "predecessor",
+              connections: [
+                (FieldConnection(
+                  position: Pos(
+                    line: 10,
+                    column: 17,
+                  ),
+                  name: "value",
+                  alias: Some("recursive_value"),
+                ), FieldNode(
+                  position: Pos(
+                    line: 10,
+                    column: 17,
+                  ),
+                  name: "value",
+                  alias: Some("recursive_value"),
+                  output: [
+                    OutputDirective(),
+                  ],
+                )),
+              ],
+            )),
+          ],
+        )),
+      ],
+    ),
+  ),
+))
