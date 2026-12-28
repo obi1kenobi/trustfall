@@ -11,7 +11,7 @@ use smallvec::SmallVec;
 
 use crate::{
     graphql_query::{
-        directives::{FilterDirective, FoldGroup, RecurseDirective},
+        directives::{FilterDirective, FoldGroup},
         query::{FieldConnection, FieldNode, Query, parse_document},
     },
     ir::{
@@ -150,7 +150,7 @@ fn make_edge_parameters(
     let mut edge_arguments: BTreeMap<Arc<str>, FieldValue> = BTreeMap::new();
     for arg in &edge_definition.arguments {
         let arg_name = arg.node.name.node.as_ref();
-        let specified_value = match specified_arguments.get(arg_name) {
+        let argument = match specified_arguments.get_key_value(arg_name) {
             None => {
                 // Argument value was not specified.
                 // If there's an explicit default defined in the schema, use it.
@@ -169,8 +169,9 @@ fn make_edge_parameters(
                         value
                     })
                     .or(if arg.node.ty.node.nullable { Some(FieldValue::Null) } else { None })
+                    .map(|value| (Arc::from(arg_name), value))
             }
-            Some(value) => {
+            Some((name, value)) => {
                 // Type-check the supplied value against the schema.
                 if !Type::from_type(&arg.node.ty.node).is_valid_value(value) {
                     errors.push(FrontendError::InvalidEdgeParameterType(
@@ -180,19 +181,19 @@ fn make_edge_parameters(
                         value.clone(),
                     ));
                 }
-                Some(value.clone())
+                Some((name.clone(), value.clone()))
             }
         };
 
-        match specified_value {
+        match argument {
             None => {
                 errors.push(FrontendError::MissingRequiredEdgeParameter(
                     arg_name.to_string(),
                     edge_definition.name.node.to_string(),
                 ));
             }
-            Some(value) => {
-                edge_arguments.insert_or_error(arg_name.to_owned().into(), value).unwrap();
+            Some((name, value)) => {
+                edge_arguments.insert_or_error(name, value).unwrap();
                 // Duplicates should have been caught at parse time.
             }
         }
@@ -524,7 +525,6 @@ where
             from_vertex_type.as_ref(),
             field_connection.name.as_ref(),
         );
-        let edge_name = edge_definition.name.node.as_ref().to_owned().into();
 
         let parameters_result = make_edge_parameters(edge_definition, &field_connection.arguments);
 
@@ -534,9 +534,9 @@ where
             Some(d) => {
                 match get_recurse_implicit_coercion(
                     schema,
-                    &ir_vertices[from_vid],
+                    from_vertex_type,
                     edge_definition,
-                    d,
+                    &field_connection.name,
                 ) {
                     Ok(coerce_to) => Some(Recursive::new(d.depth, coerce_to)),
                     Err(e) => {
@@ -555,7 +555,7 @@ where
                         eid: *eid,
                         from_vid: *from_vid,
                         to_vid: *to_vid,
-                        edge_name,
+                        edge_name: field_connection.name.clone(),
                         parameters,
                         optional,
                         recursive,
@@ -650,11 +650,10 @@ where
 ///     to X or to Y, so this is an Err.
 fn get_recurse_implicit_coercion(
     schema: &Schema,
-    from_vertex: &IRVertex,
+    source_type: &Arc<str>,
     edge_definition: &FieldDefinition,
-    d: &RecurseDirective,
+    edge_name: &Arc<str>,
 ) -> Result<Option<Arc<str>>, FrontendError> {
-    let source_type = &from_vertex.type_name;
     let destination_type = get_underlying_named_type(&edge_definition.ty.node).as_ref();
 
     if !schema.is_named_type_subtype(destination_type, source_type) {
@@ -663,7 +662,7 @@ fn get_recurse_implicit_coercion(
         if !schema.is_named_type_subtype(source_type, destination_type) {
             // Case 1, types are unrelated. Recursion on this edge is nonsensical.
             return Err(FrontendError::RecursingNonRecursableEdge(
-                edge_definition.name.node.to_string(),
+                edge_name.to_string(),
                 source_type.to_string(),
                 destination_type.to_string(),
             ));
@@ -673,7 +672,7 @@ fn get_recurse_implicit_coercion(
             // but the user could explicitly use a type coercion to coerce the starting vertex
             // into the destination type to make it work.
             return Err(FrontendError::RecursionToSubtype(
-                edge_definition.name.node.to_string(),
+                edge_name.to_string(),
                 source_type.to_string(),
                 destination_type.to_string(),
             ));
@@ -686,7 +685,6 @@ fn get_recurse_implicit_coercion(
     }
 
     // Case 4, check whether the destination type also has an edge by that name.
-    let edge_name: Arc<str> = Arc::from(edge_definition.name.node.as_ref());
     let destination_edge = schema.fields.get(&(Arc::from(destination_type), edge_name.clone()));
     match destination_edge {
         Some(destination_edge) => {
@@ -893,7 +891,6 @@ where
                             tags,
                             fold_group,
                             next_eid,
-                            edge_definition.name.node.as_str().to_owned().into(),
                             edge_parameters,
                             current_vid,
                             next_vid,
@@ -1063,7 +1060,6 @@ fn make_fold<'schema, 'query, V, E>(
     tags: &mut TagHandler<'query>,
     fold_group: &'query FoldGroup,
     fold_eid: Eid,
-    edge_name: Arc<str>,
     edge_parameters: EdgeParameters,
     parent_vid: Vid,
     starting_vid: Vid,
@@ -1195,7 +1191,7 @@ where
         eid: fold_eid,
         from_vid: parent_vid,
         to_vid: starting_vid,
-        edge_name,
+        edge_name: starting_field.name.clone(),
         parameters: edge_parameters,
         component: component.into(),
         imported_tags,
