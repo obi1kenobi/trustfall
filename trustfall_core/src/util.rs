@@ -19,56 +19,6 @@ impl<T: Display> Display for DisplayVec<T> {
     }
 }
 
-pub(crate) trait TryCollectUniqueKey<K, V>: Iterator<Item = (K, V)>
-where
-    K: Ord + Eq + Hash,
-{
-    fn try_collect_unique(&mut self) -> Result<BTreeMap<K, V>, BTreeMap<K, Vec<V>>> {
-        let size_hint = self.size_hint().0;
-        let mut map =
-            if size_hint > 0 { HashMap::with_capacity(size_hint) } else { HashMap::new() };
-
-        let mut maybe_duplicate: Option<(K, V)> = None;
-        for (key, value) in &mut *self {
-            // TODO: Update this to avoid the duplicated existence check on the common path
-            //       if/when the entry_ref() API is stabilized, as proposed here:
-            //       https://github.com/rust-lang/rust/issues/56167#issuecomment-910742027
-            #[allow(clippy::map_entry)]
-            if map.contains_key(&key) {
-                maybe_duplicate = Some((key, value));
-                break;
-            } else {
-                map.insert(key, value);
-            }
-        }
-
-        if let Some((first_duplicate_key, first_duplicate_value)) = maybe_duplicate {
-            let mut duplicate_map: BTreeMap<K, Vec<V>> = BTreeMap::new();
-
-            for (key, value) in map.drain() {
-                duplicate_map.entry(key).or_default().push(value);
-            }
-            duplicate_map.get_mut(&first_duplicate_key).unwrap().push(first_duplicate_value);
-
-            for (key, value) in &mut *self {
-                duplicate_map.entry(key).or_default().push(value);
-            }
-            duplicate_map.retain(|_, value| value.len() > 1);
-
-            return Err(duplicate_map);
-        }
-
-        Ok(map.into_iter().collect())
-    }
-}
-
-impl<I, K, V> TryCollectUniqueKey<K, V> for I
-where
-    I: Iterator<Item = (K, V)>,
-    K: Ord + Eq + Hash,
-{
-}
-
 /// A struct similar to the OccupiedError struct in the not-yet-stable `map_try_insert` feature.
 /// For internal use only. The `pub(crate)` visibility ensures that this type never leaks out
 /// to the external API of this crate.

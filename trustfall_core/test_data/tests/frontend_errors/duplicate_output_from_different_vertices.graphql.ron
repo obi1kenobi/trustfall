@@ -3,7 +3,7 @@ TestGraphQLQuery (
     query: r#"
 {
     OriginDirectory {
-        name @output
+        name @output @output(name: "directory_name")
 
         out_Directory_ContainsFile {
             name @output

@@ -20,7 +20,7 @@ use crate::{
         LocalField, Operation, Recursive, TYPENAME_META_FIELD, TransformationKind, Type, Vid,
     },
     schema::{FieldOrigin, Schema, get_builtin_scalars},
-    util::{BTreeMapTryInsertExt, TryCollectUniqueKey},
+    util::BTreeMapTryInsertExt,
 };
 
 use self::{
@@ -402,12 +402,18 @@ fn make_duplicated_output_names_error(
 
 #[allow(clippy::type_complexity)]
 fn check_for_duplicate_output_names(
-    maybe_duplicated_outputs: BTreeMap<Arc<str>, Vec<FieldRef>>,
-) -> Result<BTreeMap<Arc<str>, FieldRef>, BTreeMap<Arc<str>, Vec<FieldRef>>> {
-    maybe_duplicated_outputs
-        .into_iter()
-        .flat_map(|(name, outputs)| outputs.into_iter().map(move |o| (name.clone(), o)))
-        .try_collect_unique()
+    mut outputs: BTreeMap<Arc<str>, Vec<FieldRef>>,
+) -> Result<impl Iterator<Item = (Arc<str>, FieldRef)>, BTreeMap<Arc<str>, Vec<FieldRef>>> {
+    // Validate the names eagerly,
+    // since the caller isn't required to exhaust the returned iterator.
+    if outputs.values().any(|fields| fields.len() > 1) {
+        outputs.retain(|_, fields| fields.len() > 1);
+        return Err(outputs);
+    }
+
+    Ok(outputs.into_iter().map(|(name, mut fields)| {
+        (name, fields.pop().expect("each registered output has a field"))
+    }))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -475,29 +481,27 @@ where
         errors.extend(e);
     }
 
-    let vertex_results = vertices.into_iter().map(|(vid, (uncoerced_type_name, field_node))| {
-        make_vertex(
-            schema,
-            &property_names_by_vertex,
-            &properties,
-            tags,
-            component_path,
-            vid,
-            uncoerced_type_name,
-            field_node,
-        )
-    });
-
-    let ir_vertices: BTreeMap<Vid, IRVertex> = vertex_results
-        .filter_map(|res| match res {
-            Ok(v) => Some((v.vid, v)),
-            Err(e) => {
-                errors.extend(e);
-                None
+    let ir_vertices: BTreeMap<Vid, IRVertex> = vertices
+        .into_iter()
+        .filter_map(|(vid, (uncoerced_type_name, field_node))| {
+            match make_vertex(
+                schema,
+                &property_names_by_vertex,
+                &properties,
+                tags,
+                component_path,
+                vid,
+                uncoerced_type_name,
+                field_node,
+            ) {
+                Ok(vertex) => Some((vid, vertex)),
+                Err(e) => {
+                    errors.extend(e);
+                    None
+                }
             }
         })
-        .try_collect_unique()
-        .unwrap();
+        .collect();
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -569,7 +573,6 @@ where
 
     // TODO: fixme, temporary hack to avoid changing the IRQueryComponent struct
     let hacked_outputs = component_outputs
-        .into_iter()
         .filter_map(|(k, v)| match v {
             FieldRef::ContextField(c) => Some((k, c)),
             FieldRef::FoldSpecificField(_) => None,
