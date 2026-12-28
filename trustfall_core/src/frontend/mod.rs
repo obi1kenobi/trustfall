@@ -173,8 +173,9 @@ fn make_edge_parameters(
                 ));
             }
             Some((name, value)) => {
-                edge_arguments.insert_or_error(name, value).unwrap();
-                // Duplicates should have been caught at parse time.
+                edge_arguments
+                    .insert_or_error(name, value)
+                    .expect("`Schema::new()` ensures parameter names are unique within each field");
             }
         }
     }
