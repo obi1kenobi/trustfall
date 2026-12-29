@@ -606,29 +606,27 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     let folded_iterator = edge_iterator.filter_map(move |(mut context, neighbors)| {
         // Check whether this @fold is inside an @optional that doesn't exist.
         // This is not the same as having zero elements: nonexistent != empty.
-        let fold_exists = context.active_vertex.is_some();
+        let fold_elements = if context.active_vertex.is_some() {
+            let imported_tags = context.imported_tags.clone();
 
-        let imported_tags = context.imported_tags.clone();
+            let neighbor_contexts = Box::new(neighbors.map(move |x| {
+                let mut ctx = DataContext::new(Some(x));
+                ctx.imported_tags = imported_tags.clone();
+                ctx
+            }));
 
-        let neighbor_contexts = Box::new(neighbors.map(move |x| {
-            let mut ctx = DataContext::new(Some(x));
-            ctx.imported_tags = imported_tags.clone();
-            ctx
-        }));
+            // Each fold element records its vertices by `Vid` but doesn't mark
+            // which `Vid` is active. `compute_component()` guarantees that every
+            // element ends at `final_active_vid(&fold.component)`, regardless
+            // of the parent context. We can therefore compute that `Vid` once
+            // outside this closure when preparing outputs.
+            let (computed_iterator, _) = compute_component(
+                &cloned_adapter,
+                &mut cloned_carrier,
+                &moved_fold.component,
+                neighbor_contexts,
+            );
 
-        // Each fold element records its vertices by `Vid` but doesn't mark
-        // which `Vid` is active. `compute_component()` guarantees that every
-        // element ends at `final_active_vid(&fold.component)`, regardless
-        // of the parent context. We can therefore compute that `Vid` once
-        // outside this closure when preparing outputs.
-        let (computed_iterator, _) = compute_component(
-            &cloned_adapter,
-            &mut cloned_carrier,
-            &moved_fold.component,
-            neighbor_contexts,
-        );
-
-        let fold_elements = if fold_exists {
             // N.B.: Note the `?` at the end here!
             //       This lets us early-discard folds that failed a post-processing filter.
             Some(collect_fold_elements(computed_iterator, &max_fold_size, &min_fold_size)?)
