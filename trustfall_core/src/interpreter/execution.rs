@@ -61,36 +61,22 @@ fn coerce_if_needed<'query, AdapterT: Adapter<'query>>(
     vertex: &IRVertex,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
-    match vertex.coerced_from_type.as_ref() {
-        None => iterator,
-        Some(coerced_from) => {
-            perform_coercion(adapter, carrier, vertex, coerced_from, &vertex.type_name, iterator)
-        }
-    }
-}
+    let Some(coerced_from) = &vertex.coerced_from_type else {
+        return iterator;
+    };
 
-fn perform_coercion<'query, AdapterT: Adapter<'query>>(
-    adapter: &AdapterT,
-    carrier: &mut QueryCarrier,
-    vertex: &IRVertex,
-    coerced_from: &Arc<str>,
-    coerce_to: &Arc<str>,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
     let query = carrier.query.take().expect("query was not returned");
     let resolve_info = ResolveInfo::new(query, vertex.vid, false);
-    let coercion_iter = adapter.resolve_coercion(iterator, coerced_from, coerce_to, &resolve_info);
+    let coercion_iter =
+        adapter.resolve_coercion(iterator, coerced_from, &vertex.type_name, &resolve_info);
     carrier.query = Some(resolve_info.into_inner());
 
     Box::new(coercion_iter.filter_map(|(ctx, can_coerce)| {
-        // We preserve (do not discard) the vertex if one of three things is true:
-        // - the coercion is valid, i.e. the vertex is of the requested type, or
-        // - we don't have a vertex to coerce, because the coercion is happening
-        //   inside an `@optional` block where the optional edge did not exist.
-        //
-        // In the latter case, all outputs inside the `@optional` block will be `null`
-        // since the data is not present. The coercion result is irrelevant.
-        if can_coerce || ctx.active_vertex.is_none() { Some(ctx) } else { None }
+        // When an `@optional` edge has no neighbors, there's no vertex to coerce
+        // even several edges into the block. The adapter must report `false`,
+        // but `@optional` requires us to keep the row with `null` outputs
+        // for that block.
+        (can_coerce || ctx.within_nonexistent_optional()).then_some(ctx)
     }))
 }
 
