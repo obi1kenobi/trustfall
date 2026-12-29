@@ -1,5 +1,7 @@
 use std::{cell::LazyCell, collections::BTreeMap, fmt::Debug, sync::Arc};
 
+use itertools::{EitherOrBoth, Itertools};
+
 use crate::{
     ir::{
         Argument, ContextField, EdgeParameters, Eid, FieldRef, FieldValue, FoldSpecificFieldKind,
@@ -119,24 +121,10 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
 ) -> (ContextIterator<'query, AdapterT::Vertex>, Vid) {
     let component_root_vid = component.root;
     let root_vertex = &component.vertices[&component_root_vid];
+    debug_assert_eq!(root_vertex.vid, component_root_vid);
 
-    iterator = coerce_if_needed(adapter.as_ref(), carrier, root_vertex, iterator);
-
-    for filter_expr in &root_vertex.filters {
-        iterator = apply_local_field_filter(
-            adapter.as_ref(),
-            carrier,
-            component,
-            component.root,
-            filter_expr,
-            iterator,
-        );
-    }
-
-    iterator = Box::new(iterator.map(move |mut context| {
-        context.record_vertex(component_root_vid);
-        context
-    }));
+    iterator =
+        perform_entry_into_new_vertex(adapter.as_ref(), carrier, component, root_vertex, iterator);
 
     if component.edges.is_empty() && component.folds.is_empty() {
         return (iterator, component_root_vid);
@@ -146,56 +134,44 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     #[cfg(debug_assertions)]
     let mut visited_vids = btreeset! {component_root_vid};
 
-    let mut edge_iter = component.edges.values();
-    let mut fold_iter = component.folds.values();
-    let mut next_edge = edge_iter.next();
-    let mut next_fold = fold_iter.next();
-    loop {
-        let (process_next_fold, process_next_edge) = match (next_fold, next_edge) {
-            (None, None) => break,
-            (None, Some(_)) | (Some(_), None) => (next_fold, next_edge),
-            (Some(fold), Some(edge)) => match fold.eid.cmp(&edge.eid) {
-                std::cmp::Ordering::Greater => (None, Some(edge)),
-                std::cmp::Ordering::Less => (Some(fold), None),
-                std::cmp::Ordering::Equal => unreachable!(),
-            },
-        };
+    let steps = component
+        .edges
+        .values()
+        .merge_join_by(component.folds.values(), |edge, fold| edge.eid.cmp(&fold.eid));
+    for step in steps {
+        match step {
+            EitherOrBoth::Left(edge) => {
+                #[cfg(debug_assertions)]
+                {
+                    assert!(visited_vids.contains(&edge.from_vid));
+                    assert!(visited_vids.insert(edge.to_vid));
+                }
 
-        assert!(process_next_fold.is_some() ^ process_next_edge.is_some());
-
-        if let Some(fold) = process_next_fold {
-            #[cfg(debug_assertions)]
-            {
-                assert!(visited_vids.contains(&fold.from_vid));
-                assert!(visited_vids.insert(fold.to_vid));
+                iterator =
+                    expand_edge(adapter.as_ref(), carrier, component, edge, active_vid, iterator);
+                active_vid = edge.to_vid;
             }
+            EitherOrBoth::Right(fold) => {
+                #[cfg(debug_assertions)]
+                {
+                    assert!(visited_vids.contains(&fold.from_vid));
+                    assert!(visited_vids.insert(fold.to_vid));
+                }
 
-            iterator = compute_fold(
-                adapter,
-                carrier,
-                &component.vertices[&fold.from_vid],
-                component,
-                fold,
-                active_vid,
-                iterator,
-            );
-            // A fold visits its destination in a separate component,
-            // leaving its source active here.
-            active_vid = fold.from_vid;
-
-            next_fold = fold_iter.next();
-        } else if let Some(edge) = process_next_edge {
-            #[cfg(debug_assertions)]
-            {
-                assert!(visited_vids.contains(&edge.from_vid));
-                assert!(visited_vids.insert(edge.to_vid));
+                iterator = compute_fold(
+                    adapter,
+                    carrier,
+                    &component.vertices[&fold.from_vid],
+                    component,
+                    fold,
+                    active_vid,
+                    iterator,
+                );
+                // A fold visits its destination in a separate component,
+                // leaving its source active here.
+                active_vid = fold.from_vid;
             }
-
-            iterator =
-                expand_edge(adapter.as_ref(), carrier, component, edge, active_vid, iterator);
-            active_vid = edge.to_vid;
-
-            next_edge = edge_iter.next();
+            EitherOrBoth::Both(edge, _) => unreachable!("edge and fold share {:?}", edge.eid),
         }
     }
 
