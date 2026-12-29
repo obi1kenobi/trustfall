@@ -498,7 +498,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                 iterator = Box::new(context_and_value_iterator.map(move |(mut context, value)| {
                     // Check whether the tagged value is coming from an `@optional` scope
                     // that did not exist, in order to satisfy its filtering semantics.
-                    let tag_value = if context.vertices[&vertex_id].is_some() {
+                    let tag_value = if context.active_vertex.is_some() {
                         TaggedValue::Some(value)
                     } else {
                         TaggedValue::NonexistentOptional
@@ -594,8 +594,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                         return false;
                     };
 
-                    tagged_fold_count.fold_root_vid == fold.to_vid
-                        && tagged_fold_count.fold_eid == fold.eid
+                    tagged_fold_count.fold_eid == fold.eid
                         && tagged_fold_count.kind == FoldSpecificFieldKind::Count
                 });
 
@@ -605,6 +604,10 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
     let moved_fold = fold.clone();
     let folded_iterator = edge_iterator.filter_map(move |(mut context, neighbors)| {
+        // Check whether this @fold is inside an @optional that doesn't exist.
+        // This is not the same as having zero elements: nonexistent != empty.
+        let fold_exists = context.active_vertex.is_some();
+
         let imported_tags = context.imported_tags.clone();
 
         let neighbor_contexts = Box::new(neighbors.map(move |x| {
@@ -625,9 +628,6 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             neighbor_contexts,
         );
 
-        // Check whether this @fold is inside an @optional that doesn't exist.
-        // This is not the same as having *zero* elements: nonexistent != empty.
-        let fold_exists = context.vertices[&moved_fold.from_vid].is_some();
         let fold_elements = if fold_exists {
             // N.B.: Note the `?` at the end here!
             //       This lets us early-discard folds that failed a post-processing filter.
@@ -885,8 +885,8 @@ pub(super) fn compute_context_field_with_separate_value<
                 &context_field.field_name,
                 &resolve_info,
             )
-            .map(move |(mut context, value)| {
-                let tagged_value = if context.vertices[&vertex_id].is_some() {
+            .map(|(mut context, value)| {
+                let tagged_value = if context.active_vertex.is_some() {
                     TaggedValue::Some(value)
                 } else {
                     // The value is coming from an @optional scope that didn't exist.
