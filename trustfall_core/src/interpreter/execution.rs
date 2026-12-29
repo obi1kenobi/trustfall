@@ -1,9 +1,4 @@
-use std::{
-    cell::LazyCell,
-    collections::{BTreeMap, BTreeSet},
-    fmt::Debug,
-    sync::Arc,
-};
+use std::{cell::LazyCell, collections::BTreeMap, fmt::Debug, sync::Arc};
 
 use crate::{
     ir::{
@@ -148,7 +143,8 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     }
 
     let mut active_vid = component_root_vid;
-    let mut visited_vids: BTreeSet<Vid> = btreeset! {component_root_vid};
+    #[cfg(debug_assertions)]
+    let mut visited_vids = btreeset! {component_root_vid};
 
     let mut edge_iter = component.edges.values();
     let mut fold_iter = component.folds.values();
@@ -168,10 +164,11 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
         assert!(process_next_fold.is_some() ^ process_next_edge.is_some());
 
         if let Some(fold) = process_next_fold {
-            let from_vid_unvisited = visited_vids.insert(fold.from_vid);
-            let to_vid_unvisited = visited_vids.insert(fold.to_vid);
-            assert!(!from_vid_unvisited);
-            assert!(to_vid_unvisited);
+            #[cfg(debug_assertions)]
+            {
+                assert!(visited_vids.contains(&fold.from_vid));
+                assert!(visited_vids.insert(fold.to_vid));
+            }
 
             iterator = compute_fold(
                 adapter,
@@ -188,10 +185,11 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
 
             next_fold = fold_iter.next();
         } else if let Some(edge) = process_next_edge {
-            let from_vid_unvisited = visited_vids.insert(edge.from_vid);
-            let to_vid_unvisited = visited_vids.insert(edge.to_vid);
-            assert!(!from_vid_unvisited);
-            assert!(to_vid_unvisited);
+            #[cfg(debug_assertions)]
+            {
+                assert!(visited_vids.contains(&edge.from_vid));
+                assert!(visited_vids.insert(edge.to_vid));
+            }
 
             iterator =
                 expand_edge(adapter.as_ref(), carrier, component, edge, active_vid, iterator);
@@ -267,7 +265,8 @@ fn construct_outputs<'query, V: 'query>(
 ) -> Box<dyn Iterator<Item = BTreeMap<Arc<str>, FieldValue>> + 'query> {
     let root_component = query.indexed_query.ir_query.root_component.clone();
     #[cfg(debug_assertions)]
-    let expected_output_names: BTreeSet<_> = query.indexed_query.outputs.keys().cloned().collect();
+    let expected_output_names: std::collections::BTreeSet<_> =
+        query.indexed_query.outputs.keys().cloned().collect();
 
     // `BTreeMap::from_iter()` buffers and sorts entries even if they're already
     // in key order. Cloning a template avoids repeating that work for every row.
