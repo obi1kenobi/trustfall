@@ -4,9 +4,8 @@ use itertools::{EitherOrBoth, Itertools};
 
 use crate::{
     ir::{
-        Argument, ContextField, EdgeParameters, Eid, FieldRef, FieldValue, FoldSpecificFieldKind,
-        IREdge, IRFold, IRQueryComponent, IRVertex, IndexedQuery, LocalField, Operation, Recursive,
-        Vid,
+        Argument, ContextField, Eid, FieldRef, FieldValue, FoldSpecificFieldKind, IREdge, IRFold,
+        IRQueryComponent, IRVertex, IndexedQuery, LocalField, Operation, Recursive, Vid,
     },
     util::BTreeMapTryInsertExt,
 };
@@ -158,15 +157,7 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
                     assert!(visited_vids.insert(fold.to_vid));
                 }
 
-                iterator = compute_fold(
-                    adapter,
-                    carrier,
-                    &component.vertices[&fold.from_vid],
-                    component,
-                    fold,
-                    active_vid,
-                    iterator,
-                );
+                iterator = compute_fold(adapter, carrier, component, fold, active_vid, iterator);
                 // A fold visits its destination in a separate component,
                 // leaving its source active here.
                 active_vid = fold.from_vid;
@@ -474,12 +465,13 @@ fn component_has_outputs(component: &IRQueryComponent) -> bool {
 fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     adapter: &Arc<AdapterT>,
     carrier: &mut QueryCarrier,
-    expanding_from: &IRVertex,
     parent_component: &IRQueryComponent,
     fold: &Arc<IRFold>,
     mut active_vid: Vid,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
+    let source_type = &parent_component.vertices[&fold.from_vid].type_name;
+
     // Get any imported tag values needed inside the fold component or one of its subcomponents.
     for imported_field in fold.imported_tags.iter() {
         match &imported_field {
@@ -534,16 +526,14 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     }
 
     // Get the initial vertices inside the folded scope.
-    let expanding_from_vid = expanding_from.vid;
-    let activated_vertex_iterator = activate_if_needed(iterator, active_vid, expanding_from_vid);
-    let type_name = &expanding_from.type_name;
+    let activated_vertex_iterator = activate_if_needed(iterator, active_vid, fold.from_vid);
 
     let query = carrier.query.take().expect("query was not returned");
-    let resolve_info = ResolveEdgeInfo::new(query, expanding_from_vid, fold.to_vid, fold.eid);
+    let resolve_info = ResolveEdgeInfo::new(query, fold.from_vid, fold.to_vid, fold.eid);
 
     let edge_iterator = adapter.resolve_neighbors(
         activated_vertex_iterator,
-        type_name,
+        source_type,
         &fold.edge_name,
         &fold.parameters,
         &resolve_info,
@@ -637,7 +627,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
         // Check whether this @fold is inside an @optional that doesn't exist.
         // This is not the same as having *zero* elements: nonexistent != empty.
-        let fold_exists = context.vertices[&expanding_from_vid].is_some();
+        let fold_exists = context.vertices[&moved_fold.from_vid].is_some();
         let fold_elements = if fold_exists {
             // N.B.: Note the `?` at the end here!
             //       This lets us early-discard folds that failed a post-processing filter.
@@ -663,7 +653,6 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             carrier,
             parent_component,
             fold.as_ref(),
-            expanding_from.vid,
             post_fold_filter,
             post_filtered_iterator,
         );
@@ -684,9 +673,10 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
     let fold = fold.clone();
     let final_iterator = post_filtered_iterator.map(move |mut ctx| {
-        // The closure already captures `fold`. Read its `eid` here
-        // to avoid capturing a separate copy.
+        // The closure already captures `fold`. Read its `eid` and `from_vid`
+        // here to avoid capturing separate copies.
         let fold_eid = fold.eid;
+        let expanding_from_vid = fold.from_vid;
         let fold_elements = &ctx.folded_contexts[&fold_eid];
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
@@ -835,7 +825,6 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     fold: &IRFold,
-    current_vid: Vid,
     filter: &Operation<FoldSpecificFieldKind, Argument>,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
@@ -860,7 +849,7 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
         adapter,
         carrier,
         component,
-        current_vid,
+        fold.from_vid,
         &filter.map(|_| (), |r| r),
         field_iterator,
     )
@@ -1108,7 +1097,7 @@ impl<'query, Vertex: Clone + Debug + 'query> Iterator for EdgeExpander<'query, V
     }
 }
 
-fn expand_edge<'query, AdapterT: Adapter<'query> + 'query>(
+fn expand_edge<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
@@ -1116,66 +1105,54 @@ fn expand_edge<'query, AdapterT: Adapter<'query> + 'query>(
     active_vid: Vid,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
-    let expanding_from = &component.vertices[&edge.from_vid];
+    let source_type = &component.vertices[&edge.from_vid].type_name;
     let expanding_to = &component.vertices[&edge.to_vid];
+    debug_assert_eq!(expanding_to.vid, edge.to_vid);
+
     let expanded_iterator = if let Some(recursive) = &edge.recursive {
         let iterator = activate_for_recursion(iterator, active_vid, edge.from_vid);
         expand_recursive_edge(
             adapter,
             carrier,
-            component,
-            expanding_from,
-            expanding_to,
-            edge.eid,
-            &edge.edge_name,
-            &edge.parameters,
+            edge,
             recursive,
+            source_type,
+            expanding_to,
             iterator,
         )
     } else {
         let iterator = activate_if_needed(iterator, active_vid, edge.from_vid);
-        expand_non_recursive_edge(
-            adapter,
-            carrier,
-            component,
-            expanding_from,
-            expanding_to,
-            edge.eid,
-            &edge.edge_name,
-            &edge.parameters,
-            edge.optional,
-            iterator,
-        )
+        let neighbors = resolve_edge_neighbors(adapter, carrier, edge, source_type, iterator);
+        let is_optional = edge.optional;
+        Box::new(neighbors.flat_map(move |(context, neighbor_iterator)| {
+            EdgeExpander::ordinary(context, neighbor_iterator, is_optional)
+        }))
     };
 
     perform_entry_into_new_vertex(adapter, carrier, component, expanding_to, expanded_iterator)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn expand_non_recursive_edge<'query, AdapterT: Adapter<'query>>(
+/// Each step of `@recurse` uses the same `IREdge` and vertex IDs, but
+/// `source_type` can change. Later steps start at the previous step's
+/// endpoint, after any implicit coercion needed to follow the edge again.
+fn resolve_edge_neighbors<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
-    _component: &IRQueryComponent,
-    expanding_from: &IRVertex,
-    expanding_to: &IRVertex,
-    edge_id: Eid,
-    edge_name: &Arc<str>,
-    edge_parameters: &EdgeParameters,
-    is_optional: bool,
+    edge: &IREdge,
+    source_type: &Arc<str>,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
-    let expanding_from_vid = expanding_from.vid;
-    let type_name = &expanding_from.type_name;
+) -> ContextOutcomeIterator<'query, AdapterT::Vertex, VertexIterator<'query, AdapterT::Vertex>> {
     let query = carrier.query.take().expect("query was not returned");
-    let resolve_info = ResolveEdgeInfo::new(query, expanding_from_vid, expanding_to.vid, edge_id);
-
-    let edge_iterator =
-        adapter.resolve_neighbors(iterator, type_name, edge_name, edge_parameters, &resolve_info);
+    let resolve_info = ResolveEdgeInfo::new(query, edge.from_vid, edge.to_vid, edge.eid);
+    let neighbors = adapter.resolve_neighbors(
+        iterator,
+        source_type,
+        &edge.edge_name,
+        &edge.parameters,
+        &resolve_info,
+    );
     carrier.query = Some(resolve_info.into_inner());
-
-    Box::new(edge_iterator.flat_map(move |(context, neighbor_iterator)| {
-        EdgeExpander::ordinary(context, neighbor_iterator, is_optional)
-    }))
+    neighbors
 }
 
 /// Apply all the operations needed at entry into a new vertex:
@@ -1227,33 +1204,18 @@ fn activate_for_recursion<'query, V: Clone + Debug + 'query>(
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
+fn expand_recursive_edge<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
-    component: &IRQueryComponent,
-    expanding_from: &IRVertex,
-    expanding_to: &IRVertex,
-    edge_id: Eid,
-    edge_name: &Arc<str>,
-    edge_parameters: &EdgeParameters,
+    edge: &IREdge,
     recursive: &Recursive,
+    source_type: &Arc<str>,
+    expanding_to: &IRVertex,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
-    let expanding_from_vid = expanding_from.vid;
     let max_depth = usize::from(recursive.depth);
-    let mut recursion_iterator = perform_one_recursive_edge_expansion(
-        adapter,
-        carrier,
-        component,
-        &expanding_from.type_name,
-        expanding_from,
-        expanding_to,
-        edge_id,
-        edge_name,
-        edge_parameters,
-        iterator,
-    );
+    let mut recursion_iterator =
+        perform_one_recursive_edge_expansion(adapter, carrier, edge, source_type, iterator);
 
     let edge_endpoint_type =
         expanding_to.coerced_from_type.as_ref().unwrap_or(&expanding_to.type_name);
@@ -1262,7 +1224,7 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
     for _ in 2..=max_depth {
         if let Some(coerce_to) = recursive.coerce_to.as_ref() {
             let query = carrier.query.take().expect("query was not returned");
-            let resolve_info = ResolveInfo::new(query, expanding_from_vid, false);
+            let resolve_info = ResolveInfo::new(query, edge.from_vid, false);
 
             let coercion_iter = adapter.resolve_coercion(
                 recursion_iterator,
@@ -1286,13 +1248,8 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
         recursion_iterator = perform_one_recursive_edge_expansion(
             adapter,
             carrier,
-            component,
+            edge,
             recursing_from,
-            expanding_from,
-            expanding_to,
-            edge_id,
-            edge_name,
-            edge_parameters,
             recursion_iterator,
         );
     }
@@ -1300,32 +1257,15 @@ fn expand_recursive_edge<'query, AdapterT: Adapter<'query> + 'query>(
     post_process_recursive_expansion(recursion_iterator)
 }
 
-#[allow(clippy::too_many_arguments)]
 fn perform_one_recursive_edge_expansion<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
-    _component: &IRQueryComponent,
-    expanding_from_type: &Arc<str>,
-    expanding_from: &IRVertex,
-    expanding_to: &IRVertex,
-    edge_id: Eid,
-    edge_name: &Arc<str>,
-    edge_parameters: &EdgeParameters,
+    edge: &IREdge,
+    source_type: &Arc<str>,
     iterator: ContextIterator<'query, AdapterT::Vertex>,
 ) -> ContextIterator<'query, AdapterT::Vertex> {
-    let query = carrier.query.take().expect("query was not returned");
-    let resolve_info = ResolveEdgeInfo::new(query, expanding_from.vid, expanding_to.vid, edge_id);
-
-    let edge_iterator = adapter.resolve_neighbors(
-        iterator,
-        expanding_from_type,
-        edge_name,
-        edge_parameters,
-        &resolve_info,
-    );
-    carrier.query = Some(resolve_info.into_inner());
-
-    Box::new(edge_iterator.flat_map(|(context, neighbor_iterator)| {
+    let neighbors = resolve_edge_neighbors(adapter, carrier, edge, source_type, iterator);
+    Box::new(neighbors.flat_map(|(context, neighbor_iterator)| {
         EdgeExpander::recursive(context, neighbor_iterator)
     }))
 }
