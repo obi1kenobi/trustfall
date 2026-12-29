@@ -1,0 +1,21 @@
+TestGraphQLQuery (
+    // The outer `@fold` reaches 1, whose `successor` is 2.
+    // The nested `@fold` then leaves its source (1) active in the outer `@fold`.
+    // Resolving `next` must switch back to 2.
+    schema_name: "numbers",
+    query: r#"
+{
+    Two {
+        predecessor @fold {
+            successor {
+                next: value @output
+            }
+
+            predecessor @fold {
+                previous: value @output
+            }
+        }
+    }
+}"#,
+    arguments: {},
+)

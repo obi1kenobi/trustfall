@@ -1,0 +1,75 @@
+Ok(TestIRQuery(
+  schema_name: "numbers",
+  ir_query: IRQuery(
+    root_name: "Two",
+    root_component: IRQueryComponent(
+      root: Vid(1),
+      vertices: {
+        Vid(1): IRVertex(
+          vid: Vid(1),
+          type_name: "Prime",
+        ),
+      },
+      folds: {
+        Eid(1): IRFold(
+          eid: Eid(1),
+          from_vid: Vid(1),
+          to_vid: Vid(2),
+          edge_name: "predecessor",
+          component: IRQueryComponent(
+            root: Vid(2),
+            vertices: {
+              Vid(2): IRVertex(
+                vid: Vid(2),
+                type_name: "Number",
+              ),
+              Vid(3): IRVertex(
+                vid: Vid(3),
+                type_name: "Number",
+              ),
+            },
+            edges: {
+              Eid(2): IREdge(
+                eid: Eid(2),
+                from_vid: Vid(2),
+                to_vid: Vid(3),
+                edge_name: "successor",
+              ),
+            },
+            folds: {
+              Eid(3): IRFold(
+                eid: Eid(3),
+                from_vid: Vid(2),
+                to_vid: Vid(4),
+                edge_name: "predecessor",
+                component: IRQueryComponent(
+                  root: Vid(4),
+                  vertices: {
+                    Vid(4): IRVertex(
+                      vid: Vid(4),
+                      type_name: "Number",
+                    ),
+                  },
+                  outputs: {
+                    "previous": ContextField(
+                      vertex_id: Vid(4),
+                      field_name: "value",
+                      field_type: "Int",
+                    ),
+                  },
+                ),
+              ),
+            },
+            outputs: {
+              "next": ContextField(
+                vertex_id: Vid(3),
+                field_name: "value",
+                field_type: "Int",
+              ),
+            },
+          ),
+        ),
+      },
+    ),
+  ),
+))
