@@ -1,0 +1,27 @@
+TestGraphQLQuery (
+    // Both folds require at least one match. Only the `multiple` fold needs
+    // its exact count because the `divisor` fold uses that count as `%count`.
+    //
+    // The multiples are 4 and 8, so the first divisor passes the filter (1 < 2).
+    // The trace checks that the interpreter stops there. Reading the second
+    // divisor would leave the query result unchanged.
+    schema_name: "numbers",
+    query: r#"
+{
+    Four {
+        value @output
+
+        multiple(max: 2) @fold @transform(op: "count")
+                         @filter(op: ">", value: ["$zero"])
+                         @tag(name: "count")
+
+        divisor @fold @transform(op: "count")
+                @filter(op: ">", value: ["$zero"]) {
+            value @filter(op: "<", value: ["%count"])
+        }
+    }
+}"#,
+    arguments: {
+        "zero": Int64(0),
+    },
+)
