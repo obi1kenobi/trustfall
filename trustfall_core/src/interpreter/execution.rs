@@ -45,7 +45,7 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
 
     let resolve_info = ResolveInfo::new(query.clone(), root_vid, false);
 
-    let mut iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
+    let iterator = Box::new(
         adapter
             .resolve_starting_vertices(root_edge, root_edge_parameters, &resolve_info)
             .map(|x| DataContext::new(Some(x))),
@@ -53,9 +53,10 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     carrier.query = Some(resolve_info.into_inner());
 
     let component = &ir_query.root_component;
-    iterator = compute_component(&adapter, &mut carrier, component, iterator);
-
-    Ok(construct_outputs(adapter.as_ref(), &mut carrier, iterator))
+    let (iterator, active_vid) = compute_component(&adapter, &mut carrier, component, iterator);
+    let iterator =
+        resolve_output_properties(adapter.as_ref(), &mut carrier, component, active_vid, iterator);
+    Ok(construct_outputs(&query, iterator))
 }
 
 fn coerce_if_needed<'query, AdapterT: Adapter<'query>>(
@@ -112,12 +113,15 @@ fn activate_if_needed<'query, V: Clone + Debug + 'query>(
     }
 }
 
+/// Returns an iterator and the `Vid` active in every context it yields.
+/// This `Vid` must equal `final_active_vid(component)`, even when a missing
+/// `@optional` leaves a context without a data vertex at that `Vid`.
 fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     adapter: &Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+) -> (ContextIterator<'query, AdapterT::Vertex>, Vid) {
     let component_root_vid = component.root;
     let root_vertex = &component.vertices[&component_root_vid];
 
@@ -140,7 +144,7 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     }));
 
     if component.edges.is_empty() && component.folds.is_empty() {
-        return iterator;
+        return (iterator, component_root_vid);
     }
 
     let mut active_vid = component_root_vid;
@@ -197,32 +201,48 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
         }
     }
 
-    iterator
+    debug_assert_eq!(active_vid, final_active_vid(component));
+    (iterator, active_vid)
 }
 
-fn construct_outputs<'query, AdapterT: Adapter<'query>>(
+fn final_active_vid(component: &IRQueryComponent) -> Vid {
+    // `compute_component()` visits edges and folds in increasing `Eid` order.
+    // Its last step leaves the edge's destination or the fold's source active.
+    let last_edge = component.edges.last_key_value().map(|(eid, edge)| (eid, edge.to_vid));
+    let last_fold = component.folds.last_key_value().map(|(eid, fold)| (eid, fold.from_vid));
+    last_edge.max(last_fold).map_or(component.root, |(_, vid)| vid)
+}
+
+fn resolve_output_properties<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
-    iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> Box<dyn Iterator<Item = BTreeMap<Arc<str>, FieldValue>> + 'query> {
+    component: &IRQueryComponent,
+    mut active_vid: Vid,
+    mut output_iterator: ContextIterator<'query, AdapterT::Vertex>,
+) -> ContextIterator<'query, AdapterT::Vertex> {
     let mut query = carrier.query.take().expect("query was not returned");
 
-    let root_component = query.indexed_query.ir_query.root_component.clone();
-    let mut output_iterator = iterator;
-
     // `BTreeMap` visits values in key order, so calls to `resolve_property()`
-    // follow a deterministic order by output name.
-    for context_field in root_component.outputs.values() {
+    // follow a deterministic order by output name. At the query root and in folds,
+    // we match values to names by position.
+    //
+    // As a possible future optimization, it may be desirable to group outputs by `Vid`
+    // to minimize the number of vertex activations. If so, we'd first have to explicitly compute
+    // an order of outputs, since alphanumeric sort key order wouldn't work anymore.
+    for context_field in component.outputs.values() {
+        // Each output field belongs to this component, so we never need
+        // to look it up as an imported tag. If a missing `@optional` edge
+        // leaves no data vertex at the field's `Vid`, the adapter returns `null`.
+        //
+        // By the time we resolve a row's outputs, it has finished traversing
+        // this component. We can leave the field's `Vid` active for the next output.
         let vertex_id = context_field.vertex_id;
-
-        let moved_iterator = Box::new(output_iterator.map(move |context| {
-            let new_vertex = context.vertices[&vertex_id].clone();
-            context.move_to_vertex(new_vertex)
-        }));
+        let moved_iterator = activate_if_needed(output_iterator, active_vid, vertex_id);
+        active_vid = vertex_id;
 
         let resolve_info = ResolveInfo::new(query, vertex_id, true);
 
-        let type_name = &root_component.vertices[&vertex_id].type_name;
+        let type_name = &component.vertices[&vertex_id].type_name;
         let field_data_iterator = adapter.resolve_property(
             moved_iterator,
             type_name,
@@ -237,9 +257,17 @@ fn construct_outputs<'query, AdapterT: Adapter<'query>>(
         }));
     }
 
+    carrier.query = Some(query);
+    output_iterator
+}
+
+fn construct_outputs<'query, V: 'query>(
+    query: &InterpretedQuery,
+    output_iterator: ContextIterator<'query, V>,
+) -> Box<dyn Iterator<Item = BTreeMap<Arc<str>, FieldValue>> + 'query> {
+    let root_component = query.indexed_query.ir_query.root_component.clone();
     #[cfg(debug_assertions)]
     let expected_output_names: BTreeSet<_> = query.indexed_query.outputs.keys().cloned().collect();
-    carrier.query = Some(query);
 
     // `BTreeMap::from_iter()` buffers and sorts entries even if they're already
     // in key order. Cloning a template avoids repeating that work for every row.
@@ -551,7 +579,6 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     // These values are moved into the closure.
     let cloned_adapter = adapter.clone();
     let mut cloned_carrier = carrier.clone();
-    let fold_eid = fold.eid;
     let max_fold_size = get_max_fold_count_limit(carrier, fold.as_ref());
     let has_element_outputs = component_has_outputs(&fold.component);
     let has_outputs_in_fold = has_element_outputs || !fold.fold_specific_outputs.is_empty();
@@ -621,7 +648,12 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             ctx
         }));
 
-        let computed_iterator = compute_component(
+        // Each fold element records its vertices by `Vid` but doesn't mark
+        // which `Vid` is active. `compute_component()` guarantees that every
+        // element ends at `final_active_vid(&fold.component)`, regardless
+        // of the parent context. We can therefore compute that `Vid` once
+        // outside this closure when preparing outputs.
+        let (computed_iterator, _) = compute_component(
             &cloned_adapter,
             &mut cloned_carrier,
             &moved_fold.component,
@@ -639,7 +671,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             None
         };
 
-        context.folded_contexts.insert_or_error(fold_eid, fold_elements).unwrap();
+        context.folded_contexts.insert_or_error(moved_fold.eid, fold_elements).unwrap();
 
         // Remove no-longer-needed imported tags.
         context.remove_imports(&moved_fold.imported_tags);
@@ -669,10 +701,17 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     // Compute the outputs from this fold.
     let output_names: Vec<_> = fold.component.outputs.keys().cloned().collect();
 
-    let cloned_adapter = adapter.clone();
-    let mut cloned_carrier = carrier.clone();
+    // We store fold elements exactly as `compute_component()` yields them.
+    // Post-fold filters operate on the parent context, so each element
+    // still has the component's final `Vid` active when we resolve its outputs.
+    let mut inputs_for_direct_component_outputs = (!fold.component.outputs.is_empty())
+        .then(|| (adapter.clone(), carrier.clone(), final_active_vid(&fold.component)));
+
     let fold = fold.clone();
     let final_iterator = post_filtered_iterator.map(move |mut ctx| {
+        // The closure already captures `fold`. Read its `eid` here
+        // to avoid capturing a separate copy.
+        let fold_eid = fold.eid;
         let fold_elements = &ctx.folded_contexts[&fold_eid];
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
@@ -735,31 +774,15 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
                 fold_elements.as_ref().expect("fold did not contain elements").clone().into_iter(),
             );
-            // As at the query root, resolve properties in `output_names` order.
-            for context_field in fold.component.outputs.values() {
-                // This is a slimmed-down version of computing a context field:
-                // - it does not restore the prior active vertex after getting each value
-                // - it already knows that the context field is guaranteed to exist
-                let vertex_id = context_field.vertex_id;
-                let moved_iterator = Box::new(output_iterator.map(move |context| {
-                    let new_vertex = context.vertices[&vertex_id].clone();
-                    context.move_to_vertex(new_vertex)
-                }));
-
-                let query = cloned_carrier.query.take().expect("query was not returned");
-                let resolve_info = ResolveInfo::new(query, vertex_id, true);
-                let field_data_iterator = cloned_adapter.resolve_property(
-                    moved_iterator,
-                    &fold.component.vertices[&vertex_id].type_name,
-                    &context_field.field_name,
-                    &resolve_info,
+            if let Some((adapter, carrier, active_vid)) = &mut inputs_for_direct_component_outputs {
+                // As at the query root, resolve properties in `output_names` order.
+                output_iterator = resolve_output_properties(
+                    adapter.as_ref(),
+                    carrier,
+                    &fold.component,
+                    *active_vid,
+                    output_iterator,
                 );
-                cloned_carrier.query = Some(resolve_info.into_inner());
-
-                output_iterator = Box::new(field_data_iterator.map(|(mut context, value)| {
-                    context.values.push(value);
-                    context
-                }));
             }
 
             for mut folded_context in output_iterator {

@@ -1,0 +1,27 @@
+TestInterpreterOutputData(
+  schema_name: "numbers",
+  outputs: {
+    "next": Output(
+      name: "next",
+      value_type: "[Int]!",
+      vid: Vid(3),
+    ),
+    "previous": Output(
+      name: "previous",
+      value_type: "[[Int]!]!",
+      vid: Vid(4),
+    ),
+  },
+  results: [
+    {
+      "next": List([
+        Int64(2),
+      ]),
+      "previous": List([
+        List([
+          Int64(0),
+        ]),
+      ]),
+    },
+  ],
+)
