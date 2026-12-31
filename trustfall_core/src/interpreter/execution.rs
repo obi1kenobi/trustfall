@@ -277,9 +277,11 @@ fn construct_outputs<'query, V: 'query>(
 
         // Folded outputs can sort between property outputs, so insert them
         // only after matching all property values to their names.
-        for ((_, output_name), output_value) in context.folded_values {
-            let existing = output.insert(output_name, output_value.into());
-            assert!(existing.is_none());
+        if let Some(extras) = context.extras {
+            for ((_, output_name), output_value) in extras.folded_values {
+                let existing = output.insert(output_name, output_value.into());
+                assert!(existing.is_none());
+            }
         }
 
         // `expected_output_names` includes the full set of outputs.
@@ -635,11 +637,14 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         // Check whether this @fold is inside an @optional that doesn't exist.
         // This is not the same as having zero elements: nonexistent != empty.
         let fold_elements = if context.active_vertex.is_some() {
-            let imported_tags = context.imported_tags.clone();
+            let imported_tags =
+                context.extras.as_ref().and_then(|extras| extras.imported_tags.clone());
 
             let neighbor_contexts = Box::new(neighbors.map(move |x| {
                 let mut ctx = DataContext::new(Some(x));
-                ctx.imported_tags = imported_tags.clone();
+                if let Some(tags) = &imported_tags {
+                    ctx.extras.get_or_insert_default().imported_tags = Some(tags.clone());
+                }
                 ctx
             }));
 
@@ -668,10 +673,14 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             None
         };
 
-        context.folded_contexts.insert_or_error(moved_fold.eid, fold_elements).unwrap();
+        let extras = context.extras.get_or_insert_default();
+        extras
+            .folded_contexts
+            .insert_or_error(moved_fold.eid, fold_elements)
+            .expect("fold already computed");
 
         // Remove no-longer-needed imported tags.
-        context.remove_imports(&moved_fold.imported_tags);
+        extras.remove_imports(&moved_fold.imported_tags);
 
         Some(context)
     });
@@ -735,11 +744,13 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         let fold_eid = fold.eid;
         let expanding_from_vid = fold.from_vid;
 
+        let extras = ctx.extras.as_mut().expect("missing fold");
+
         // If an enclosing `@optional` left this fold without a source vertex,
         // all its outputs are `null`, including its count.
         // With a source but no elements, this fold's count is `0` while
         // all outputs inside the fold (including nested counts) are empty lists.
-        let fold_elements = &ctx.folded_contexts[&fold_eid];
+        let fold_elements = &extras.folded_contexts[&fold_eid];
         let source_exists = fold_elements.is_some();
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
@@ -756,7 +767,8 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                     ValueOrVec::Value(FieldValue::Uint64(elements.len() as u64))
                 }
             });
-            ctx.folded_values
+            extras
+                .folded_values
                 .insert_or_error((fold_eid, output_name.clone()), value)
                 .expect("this fold output was already computed");
         }
@@ -770,7 +782,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
         let outputs = &fold.component.outputs;
 
-        // Keep the vector in `ctx.folded_contexts` so later filters can use
+        // Keep the vector in `extras.folded_contexts` so later filters can use
         // its length as the fold's count. Clone it so we can pass
         // the output iterator to `resolve_output_properties()` when needed.
         // That requires an iterator valid for `'query`, which can outlive `ctx`.
@@ -784,7 +796,8 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
             // Initialize the correct default value based on which of those two is the case.
             let default_value = source_exists.then(|| ValueOrVec::Vec(Vec::new()));
             for name in outputs.keys() {
-                ctx.folded_values
+                extras
+                    .folded_values
                     .insert_or_error((fold_eid, name.clone()), default_value.clone())
                     .expect("this fold output was already computed");
             }
@@ -798,7 +811,8 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                     .keys()
                     .chain(inner_fold.component.outputs.keys())
                 {
-                    ctx.folded_values
+                    extras
+                        .folded_values
                         .insert_or_error((inner_fold.eid, name.clone()), default_value.clone())
                         .expect("this fold output was already computed");
                 }
@@ -835,18 +849,21 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
             // Each element has an entry for every nested output.
             // A missing source contributes `null` so later values stay aligned.
-            for (key, value) in folded_context.folded_values {
-                nested_columns
-                    .entry(key)
-                    .or_insert_with(|| Vec::with_capacity(element_count))
-                    .push(value.unwrap_or(ValueOrVec::Value(FieldValue::Null)));
+            if let Some(element_extras) = folded_context.extras {
+                for (key, value) in element_extras.folded_values {
+                    nested_columns
+                        .entry(key)
+                        .or_insert_with(|| Vec::with_capacity(element_count))
+                        .push(value.unwrap_or(ValueOrVec::Value(FieldValue::Null)));
+                }
             }
         }
 
         let direct_columns =
             outputs.keys().zip(columns).map(|(name, column)| ((fold_eid, name.clone()), column));
         for (key, column) in direct_columns.chain(nested_columns) {
-            ctx.folded_values
+            extras
+                .folded_values
                 .insert_or_error(key, Some(ValueOrVec::Vec(column)))
                 .expect("this fold output was already computed");
         }
@@ -938,7 +955,11 @@ pub(super) fn compute_context_field_with_separate_value<
     let vertex_id = context_field.vertex_id;
 
     let moved_iterator = iterator.map(move |mut context| {
-        context.suspended_vertices.push(context.active_vertex.take());
+        context
+            .extras
+            .get_or_insert_default()
+            .suspended_vertices
+            .push(context.active_vertex.take());
         context.activate_vertex(&vertex_id)
     });
 
@@ -963,7 +984,7 @@ pub(super) fn compute_context_field_with_separate_value<
 
             // Make sure that the context has the same "current" token
             // as before evaluating the context field.
-            let old_current_token = context.suspended_vertices.pop().unwrap();
+            let old_current_token = context.pop_suspended_vertex();
             (context.move_to_vertex(old_current_token), tagged_value)
         });
     carrier.query = Some(resolve_info.into_inner());
@@ -982,7 +1003,8 @@ pub(super) fn compute_fold_specific_field_with_separate_value<
     match fold_specific_field {
         FoldSpecificFieldKind::Count => iterator.map(move |ctx| {
             // TODO: Ensure output type inference handles this correctly too...
-            let folded_contexts = ctx.folded_contexts[&fold_eid].as_ref();
+            let folded_contexts =
+                ctx.extras.as_ref().expect("missing fold").folded_contexts[&fold_eid].as_ref();
             let value = match folded_contexts {
                 None => TaggedValue::NonexistentOptional,
                 Some(v) => TaggedValue::Some(FieldValue::Uint64(v.len() as u64)),
@@ -1108,7 +1130,8 @@ impl<'query, Vertex: Clone + Debug + 'query> EdgeExpander<'query, Vertex> {
         // After the final step, `post_process_recursive_expansion()` yields
         // any attached ancestors, then the source, then this neighbor.
         let mut neighbor_context = context.split_and_move_to_vertex(Some(vertex));
-        neighbor_context.piggyback = Some(vec![context.ensure_suspended()]);
+        neighbor_context.extras.get_or_insert_default().piggyback =
+            Some(vec![context.ensure_suspended()]);
         neighbor_context
     }
 }
@@ -1248,7 +1271,7 @@ fn activate_for_recursion<'query, V: Clone + Debug + 'query>(
     // save `None` ourselves for a missing source.
     fn mark_missing_source<V>(mut context: DataContext<V>) -> DataContext<V> {
         if context.active_vertex.is_none() {
-            context.suspended_vertices.push(None);
+            context.extras.get_or_insert_default().suspended_vertices.push(None);
         }
         context
     }
@@ -1343,8 +1366,8 @@ fn unpack_piggyback_inner<Vertex: Debug + Clone>(
     output: &mut Vec<DataContext<Vertex>>,
     mut context: DataContext<Vertex>,
 ) {
-    if let Some(mut piggyback) = context.piggyback.take() {
-        for ctx in piggyback.drain(..) {
+    if let Some(piggyback) = context.extras.as_mut().and_then(|extras| extras.piggyback.take()) {
+        for ctx in piggyback {
             unpack_piggyback_inner(output, ctx);
         }
     }
@@ -1356,7 +1379,7 @@ fn post_process_recursive_expansion<'query, Vertex: Clone + Debug + 'query>(
     iterator: ContextIterator<'query, Vertex>,
 ) -> ContextIterator<'query, Vertex> {
     Box::new(iterator.flat_map(|context| unpack_piggyback(context)).map(|context| {
-        assert!(context.piggyback.is_none());
+        assert!(context.extras.as_ref().is_none_or(|extras| extras.piggyback.is_none()));
         context.ensure_unsuspended()
     }))
 }
