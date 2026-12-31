@@ -241,6 +241,41 @@ fn is_null(value: &FieldValue) -> bool {
     matches!(value, FieldValue::Null)
 }
 
+macro_rules! not {
+    ($fn_name:ident) => {
+        |l, r| !$fn_name(l, r)
+    };
+}
+
+// Pass each operator directly to the helper so Rust can inline it for tags
+// resolved within this component. Only `apply_filter_op_with_imported_tag` takes
+// a function pointer, avoiding a second set of per-operator iterators.
+macro_rules! apply_tagged_filter {
+    ($filter:ident, $apply:ident, $($arg:expr),+) => {
+        match $filter {
+            Operation::Equals(_, _) => $apply(equals, $($arg),+),
+            Operation::NotEquals(_, _) => $apply(not!(equals), $($arg),+),
+            Operation::LessThan(_, _) => $apply(less_than, $($arg),+),
+            Operation::LessThanOrEqual(_, _) => $apply(less_than_or_equal, $($arg),+),
+            Operation::GreaterThan(_, _) => $apply(greater_than, $($arg),+),
+            Operation::GreaterThanOrEqual(_, _) => $apply(greater_than_or_equal, $($arg),+),
+            Operation::Contains(_, _) => $apply(contains, $($arg),+),
+            Operation::NotContains(_, _) => $apply(not!(contains), $($arg),+),
+            Operation::OneOf(_, _) => $apply(one_of, $($arg),+),
+            Operation::NotOneOf(_, _) => $apply(not!(one_of), $($arg),+),
+            Operation::HasPrefix(_, _) => $apply(has_prefix, $($arg),+),
+            Operation::NotHasPrefix(_, _) => $apply(not!(has_prefix), $($arg),+),
+            Operation::HasSuffix(_, _) => $apply(has_suffix, $($arg),+),
+            Operation::NotHasSuffix(_, _) => $apply(not!(has_suffix), $($arg),+),
+            Operation::HasSubstring(_, _) => $apply(has_substring, $($arg),+),
+            Operation::NotHasSubstring(_, _) => $apply(not!(has_substring), $($arg),+),
+            Operation::RegexMatches(_, _) => $apply(regex_matches_slow_path, $($arg),+),
+            Operation::NotRegexMatches(_, _) => $apply(not!(regex_matches_slow_path), $($arg),+),
+            Operation::IsNull(_) | Operation::IsNotNull(_) => unreachable!("{:?}", $filter),
+        }
+    };
+}
+
 pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
     adapter: &AdapterT,
     carrier: &mut QueryCarrier,
@@ -274,6 +309,18 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
         Some(Argument::Tag(tag)) => tag,
         None => unreachable!("unhandled unary filter: {filter:?}"),
     };
+
+    // A tag defined before this component's root belongs to an enclosing
+    // component. Each context already carries the value, either imported
+    // by this fold or inherited from an enclosing fold, so we can borrow it.
+    if tag.defined_at() < component.root {
+        return apply_tagged_filter!(
+            filter,
+            apply_filter_op_with_imported_tag,
+            tag.clone(),
+            iterator
+        );
+    }
 
     // Tag resolvers take only contexts. Keep each left operand in its context
     // until the corresponding tag value is available.
@@ -316,30 +363,14 @@ pub(super) fn apply_filter<'query, AdapterT: Adapter<'query>>(
             }
         }
         FieldRef::FoldSpecificField(fold_field) => {
-            if component.folds.contains_key(&fold_field.fold_eid) {
-                Box::new(compute_fold_specific_field_with_separate_value(
-                    fold_field.fold_eid,
-                    &fold_field.kind,
-                    iterator,
-                ))
-            } else {
-                // This value represents an imported tag value from an outer component.
-                // Grab its value from the context itself.
-                let cloned_ref = tag.clone();
-                Box::new(iterator.map(move |ctx| {
-                    let right_value = ctx.imported_tag(&cloned_ref).clone();
-                    (ctx, right_value)
-                }))
-            }
+            Box::new(compute_fold_specific_field_with_separate_value(
+                fold_field.fold_eid,
+                &fold_field.kind,
+                iterator,
+            ))
         }
     };
-    apply_filter_with_tagged_argument_value(filter, argument_value_iterator)
-}
-
-macro_rules! not {
-    ($fn_name:ident) => {
-        |l, r| !$fn_name(l, r)
-    };
+    apply_tagged_filter!(filter, apply_filter_op_with_tagged_argument, argument_value_iterator)
 }
 
 fn apply_filter_op_with_static_argument<
@@ -353,7 +384,21 @@ fn apply_filter_op_with_static_argument<
     iterator: ContextOutcomeIterator<'query, Vertex, FieldValue>,
 ) -> ContextIterator<'query, Vertex> {
     Box::new(iterator.filter_map(move |(ctx, left_value)| {
-        apply_filter_op(ctx, &filter_op, &left_value, &right_value)
+        apply_filter_op(&ctx, &filter_op, &left_value, &right_value).then_some(ctx)
+    }))
+}
+
+fn apply_filter_op_with_imported_tag<'query, Vertex: Debug + Clone + 'query>(
+    filter_op: fn(&FieldValue, &FieldValue) -> bool,
+    tag: FieldRef,
+    iterator: ContextOutcomeIterator<'query, Vertex, FieldValue>,
+) -> ContextIterator<'query, Vertex> {
+    Box::new(iterator.filter_map(move |(ctx, left_value)| {
+        let TaggedValue::Some(right_value) = ctx.imported_tag(&tag) else {
+            // Filters using a tag from an absent `@optional` scope always pass.
+            return Some(ctx);
+        };
+        apply_filter_op(&ctx, &filter_op, &left_value, right_value).then_some(ctx)
     }))
 }
 
@@ -370,29 +415,24 @@ fn apply_filter_op_with_tagged_argument<
         let TaggedValue::Some(right_value) = tagged_value else {
             return Some(ctx);
         };
-        apply_filter_op(ctx, &filter_op, &left_value, &right_value)
+        apply_filter_op(&ctx, &filter_op, &left_value, &right_value).then_some(ctx)
     }))
 }
 
 #[inline(always)]
-fn apply_filter_op<
-    'query,
-    RightValue: 'query,
-    Vertex: Debug + Clone + 'query,
-    FilterFn: Fn(&FieldValue, &RightValue) -> bool + 'query,
->(
-    ctx: DataContext<Vertex>,
-    filter_op: &FilterFn,
+fn apply_filter_op<RightValue, Vertex>(
+    ctx: &DataContext<Vertex>,
+    filter_op: &impl Fn(&FieldValue, &RightValue) -> bool,
     left: &FieldValue,
     right: &RightValue,
-) -> Option<DataContext<Vertex>> {
+) -> bool {
     // TODO: This is a missed optimization opportunity:
     //       It's possible that computing the arguments for the filter function was expensive,
     //       and we might have been able to skip it if `ctx.within_nonexistent_optional()` is true.
     //       With the current impl, we fail to do so.
     //       For example: we may have created a Regex value from a tag, or used a `@transform` on
     //       a property to perform some computation on either the left or right value (#617).
-    (ctx.within_nonexistent_optional() || filter_op(left, right)).then_some(ctx)
+    ctx.within_nonexistent_optional() || filter_op(left, right)
 }
 
 fn apply_filter_with_static_argument_value<'query, Vertex: Debug + Clone + 'query>(
@@ -462,70 +502,6 @@ fn apply_filter_with_static_argument_value<'query, Vertex: Debug + Clone + 'quer
             apply_filter_op_with_static_argument(pattern, not!(regex_matches_optimized), iterator)
         }
 
-        Operation::IsNull(_) | Operation::IsNotNull(_) => unreachable!("{filter:?}"),
-    }
-}
-
-fn apply_filter_with_tagged_argument_value<'query, Vertex: Debug + Clone + 'query>(
-    filter: &Operation<(), &Argument>,
-    argument_value_iterator: ContextOutcomeIterator<'query, Vertex, TaggedValue>,
-) -> ContextIterator<'query, Vertex> {
-    match filter {
-        Operation::Equals(_, _) => {
-            apply_filter_op_with_tagged_argument(equals, argument_value_iterator)
-        }
-        Operation::NotEquals(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(equals), argument_value_iterator)
-        }
-        Operation::LessThan(_, _) => {
-            apply_filter_op_with_tagged_argument(less_than, argument_value_iterator)
-        }
-        Operation::LessThanOrEqual(_, _) => {
-            apply_filter_op_with_tagged_argument(less_than_or_equal, argument_value_iterator)
-        }
-        Operation::GreaterThan(_, _) => {
-            apply_filter_op_with_tagged_argument(greater_than, argument_value_iterator)
-        }
-        Operation::GreaterThanOrEqual(_, _) => {
-            apply_filter_op_with_tagged_argument(greater_than_or_equal, argument_value_iterator)
-        }
-        Operation::Contains(_, _) => {
-            apply_filter_op_with_tagged_argument(contains, argument_value_iterator)
-        }
-        Operation::NotContains(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(contains), argument_value_iterator)
-        }
-        Operation::OneOf(_, _) => {
-            apply_filter_op_with_tagged_argument(one_of, argument_value_iterator)
-        }
-        Operation::NotOneOf(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(one_of), argument_value_iterator)
-        }
-        Operation::HasPrefix(_, _) => {
-            apply_filter_op_with_tagged_argument(has_prefix, argument_value_iterator)
-        }
-        Operation::NotHasPrefix(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(has_prefix), argument_value_iterator)
-        }
-        Operation::HasSuffix(_, _) => {
-            apply_filter_op_with_tagged_argument(has_suffix, argument_value_iterator)
-        }
-        Operation::NotHasSuffix(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(has_suffix), argument_value_iterator)
-        }
-        Operation::HasSubstring(_, _) => {
-            apply_filter_op_with_tagged_argument(has_substring, argument_value_iterator)
-        }
-        Operation::NotHasSubstring(_, _) => {
-            apply_filter_op_with_tagged_argument(not!(has_substring), argument_value_iterator)
-        }
-        Operation::RegexMatches(_, _) => {
-            apply_filter_op_with_tagged_argument(regex_matches_slow_path, argument_value_iterator)
-        }
-        Operation::NotRegexMatches(_, _) => apply_filter_op_with_tagged_argument(
-            not!(regex_matches_slow_path),
-            argument_value_iterator,
-        ),
         Operation::IsNull(_) | Operation::IsNotNull(_) => unreachable!("{filter:?}"),
     }
 }

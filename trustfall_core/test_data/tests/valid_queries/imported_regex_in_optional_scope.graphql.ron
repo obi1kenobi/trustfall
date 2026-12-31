@@ -1,0 +1,19 @@
+TestGraphQLQuery (
+    // Starting at 1, the second predecessor is absent, so the filter
+    // passes and the fold contains a null name. Starting at 2, the name
+    // "zero" doesn't match the pattern "two" and the fold collects no names.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 1, max: 2) {
+        name @tag(name: "pattern")
+
+        predecessor @fold {
+            predecessor @optional {
+                name @filter(op: "regex", value: ["%pattern"]) @output
+            }
+        }
+    }
+}"#,
+    arguments: {},
+)
