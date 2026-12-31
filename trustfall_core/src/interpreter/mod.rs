@@ -68,7 +68,7 @@ pub(crate) enum TaggedValue {
 }
 
 /// A partial result of a Trustfall query within the interpreter defined in this module.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataContext<Vertex> {
     active_vertex: Option<Vertex>,
     vertices: BTreeMap<Vid, Option<Vertex>>,
@@ -389,20 +389,6 @@ impl<Vertex: Clone + Debug> DataContext<Vertex> {
         }
     }
 }
-
-impl<Vertex: PartialEq> PartialEq for DataContext<Vertex> {
-    fn eq(&self, other: &Self) -> bool {
-        self.active_vertex == other.active_vertex
-            && self.vertices == other.vertices
-            && self.values == other.values
-            && self.suspended_vertices == other.suspended_vertices
-            && self.folded_contexts == other.folded_contexts
-            && self.piggyback == other.piggyback
-            && self.imported_tags == other.imported_tags
-    }
-}
-
-impl<Vertex: Eq> Eq for DataContext<Vertex> {}
 
 impl<Vertex> Serialize for DataContext<Vertex>
 where
