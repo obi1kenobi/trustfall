@@ -1,0 +1,48 @@
+TestInterpreterOutputData(
+  schema_name: "numbers",
+  outputs: {
+    "value": Output(
+      name: "value",
+      value_type: "[[Int]!]",
+      vid: Vid(5),
+    ),
+  },
+  results: [
+    {
+      "value": Null,
+    },
+    {
+      "value": List([]),
+    },
+    {
+      "value": List([]),
+    },
+    {
+      "value": List([
+        List([
+          Int64(7),
+        ]),
+      ]),
+    },
+    {
+      "value": List([
+        List([
+          Int64(7),
+        ]),
+        List([
+          Int64(10),
+        ]),
+      ]),
+    },
+    {
+      "value": List([
+        List([
+          Int64(9),
+        ]),
+      ]),
+    },
+    {
+      "value": List([]),
+    },
+  ],
+)

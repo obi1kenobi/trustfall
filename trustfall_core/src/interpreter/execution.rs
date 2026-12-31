@@ -49,7 +49,8 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     carrier.query = Some(resolve_info.into_inner());
 
     let component = &ir_query.root_component;
-    let (iterator, active_vid) = compute_component(&adapter, &mut carrier, component, iterator);
+    let (iterator, active_vid) =
+        compute_component(&adapter, &mut carrier, component, iterator, false);
     let iterator =
         resolve_output_properties(adapter.as_ref(), &mut carrier, component, active_vid, iterator);
     Ok(construct_outputs(&query, iterator))
@@ -98,11 +99,20 @@ fn activate_if_needed<'query, V: Clone + Debug + 'query>(
 /// Returns an iterator and the `Vid` active in every context it yields.
 /// This `Vid` must equal `final_active_vid(component)`, even when a missing
 /// `@optional` leaves a context without a data vertex at that `Vid`.
+///
+/// If `can_peek` is true, we may call `peek()` while constructing the iterator.
+/// This requests the first context that hasn't been filtered out by a prior step,
+/// such as a filter on the upper bound on a fold's count.
+/// If no contexts remain, we can skip setting up the rest of the component.
+///
+/// To ensure lazy evaluation, set `can_peek` only if the caller is guaranteed
+/// to request at least one context from the returned iterator.
 fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
     adapter: &Arc<AdapterT>,
     carrier: &mut QueryCarrier,
     component: &IRQueryComponent,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
+    mut can_peek: bool,
 ) -> (ContextIterator<'query, AdapterT::Vertex>, Vid) {
     let component_root_vid = component.root;
     let root_vertex = &component.vertices[&component_root_vid];
@@ -143,7 +153,21 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
                     assert!(visited_vids.insert(fold.to_vid));
                 }
 
-                iterator = compute_fold(adapter, carrier, component, fold, active_vid, iterator);
+                let Some(next_iterator) = compute_fold(
+                    adapter,
+                    carrier,
+                    component,
+                    fold,
+                    active_vid,
+                    iterator,
+                    &mut can_peek,
+                ) else {
+                    // No later traversal can produce a context without an input.
+                    // Even for an empty iterator, we must return the `Vid`
+                    // that a full traversal would leave active.
+                    return (Box::new(std::iter::empty()), final_active_vid(component));
+                };
+                iterator = next_iterator;
                 // A fold visits its destination in a separate component,
                 // leaving its source active here.
                 active_vid = fold.from_vid;
@@ -157,7 +181,7 @@ fn compute_component<'query, AdapterT: Adapter<'query> + 'query>(
 }
 
 fn final_active_vid(component: &IRQueryComponent) -> Vid {
-    // `compute_component()` visits edges and folds in increasing `Eid` order.
+    // A full traversal by `compute_component()` visits edges and folds in increasing `Eid` order.
     // Its last step leaves the edge's destination or the fold's source active.
     let last_edge = component.edges.last_key_value().map(|(eid, edge)| (eid, edge.to_vid));
     let last_fold = component.folds.last_key_value().map(|(eid, fold)| (eid, fold.from_vid));
@@ -365,10 +389,16 @@ fn get_min_fold_count_limit(carrier: &mut QueryCarrier, fold: &IRFold) -> Option
                 Some(variable_value)
             }
             Operation::GreaterThan(FoldSpecificFieldKind::Count, Argument::Variable(var_ref)) => {
-                let variable_value =
-                    usize_from_field_value(&query_arguments[&var_ref.variable_name])
-                        .expect("for field value to be coercible to usize");
-                Some(variable_value.saturating_add(1))
+                match &query_arguments[&var_ref.variable_name] {
+                    // Clamping before adding one would incorrectly
+                    // make `count > -1` request an element.
+                    FieldValue::Int64(..0) => Some(0),
+                    value => Some(
+                        usize_from_field_value(value)
+                            .expect("for field value to be coercible to usize")
+                            .saturating_add(1),
+                    ),
+                }
             }
             // If we don't know how many elements of the fold are required
             // to satisfy this filter, fail early.
@@ -398,7 +428,7 @@ fn collect_fold_elements<'query, Vertex: Clone + Debug + 'query>(
         // it will get filtered out by a post-fold filter.
         // Pulling elements from `iterator` causes computations and data fetches to happen,
         // and as an optimization we'd like to stop pulling elements as soon as possible.
-        // If we are able to pull more than `max_fold_count_limit + 1` elements,
+        // As soon as we've pulled `max_fold_count_limit + 1` elements,
         // we know that this fold is going to get filtered out, so we might as well
         // stop materializing its elements early. Limit the max allocation size since
         // it might not always be fully used.
@@ -447,6 +477,17 @@ fn component_has_outputs(component: &IRQueryComponent) -> bool {
         })
 }
 
+/// Returns `None` if `peek()` finds no remaining parent contexts.
+/// `Some` can still yield nothing if we didn't call `peek()`
+/// or the post-fold filters reject every remaining context.
+///
+/// Pass the same `can_peek` from [`compute_component()`] to each fold
+/// in that call. The first fold to call `peek()` clears the flag.
+///
+/// Limiting peeks to the first eligible fold is a performance heuristic.
+/// Later folds could also peek without changing the query results,
+/// but each would need space to buffer a context. The increased memory pressure
+/// vs the ability to prune earlier is a tradeoff, and we may explore it more in the future.
 #[allow(unused_variables)]
 fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     adapter: &Arc<AdapterT>,
@@ -455,7 +496,8 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     fold: &Arc<IRFold>,
     mut active_vid: Vid,
     mut iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+    can_peek: &mut bool,
+) -> Option<ContextIterator<'query, AdapterT::Vertex>> {
     let source_type = &parent_component.vertices[&fold.from_vid].type_name;
 
     // Get any imported tag values needed inside the fold component or one of its subcomponents.
@@ -611,6 +653,12 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                 &mut cloned_carrier,
                 &moved_fold.component,
                 neighbor_contexts,
+                // Peeking is almost always valid in a fold, except in one special case
+                // where the fold has only trivially satisfied count filters
+                // (e.g. `count >= 0` or `count > -1`), no outputs, and no tag on its count.
+                // Peeking in that case would be a laziness violation, because the fold
+                // would otherwise request no elements. Ensure we skip that narrow case.
+                min_fold_size != Some(0),
             );
 
             // N.B.: Note the `?` at the end here!
@@ -628,9 +676,36 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         Some(context)
     });
 
-    // Apply post-fold filters.
-    let mut post_filtered_iterator: ContextIterator<'query, AdapterT::Vertex> =
-        Box::new(folded_iterator);
+    // If allowed, peek so we can return `None` if no parent contexts remain.
+    //
+    // `collect_fold_elements()` already filters out contexts whose fold count
+    // exceeds the upper bound. Call `peekable()` before boxing so the iterator
+    // and the buffered context share one allocation.
+    //
+    // Each `Peekable` reserves space for a context. Use at most one per call
+    // to `compute_component()`, and only when we could skip computing
+    // count limits and checking for outputs in a later fold.
+    //
+    // The check for a later fold is only a heuristic, not a correctness criterion.
+    // In principle, we could remove it entirely, or broaden it to also allow peeking
+    // when there are subsequent ordinary edges, not just folds.
+    // However, peeking has a cost when we find a context and can't skip any setup.
+    // The current tradeoff works well on our benchmarks (e.g. `cargo-semver-checks`).
+    // More benchmarking on more use cases may help us refine our choices in the future.
+    let mut post_filtered_iterator: ContextIterator<'query, _> = if *can_peek
+        && max_fold_size.is_some()
+        && parent_component.folds.keys().next_back() != Some(&fold.eid)
+    {
+        *can_peek = false;
+        let mut contexts = folded_iterator.peekable();
+        contexts.peek()?;
+        Box::new(contexts)
+    } else {
+        Box::new(folded_iterator)
+    };
+
+    // Even the peeked (buffered) context must pass the post-fold filters.
+    // For example, `count = 1` sets an upper bound of 1 but still filters out a count of 0.
     for post_fold_filter in fold.post_filters.iter() {
         post_filtered_iterator = apply_fold_specific_filter(
             adapter.as_ref(),
@@ -643,7 +718,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
     }
 
     if !has_outputs_in_fold {
-        return post_filtered_iterator;
+        return Some(post_filtered_iterator);
     }
 
     // We store fold elements exactly as `compute_component()` yields them.
@@ -779,7 +854,7 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         ctx
     });
 
-    Box::new(final_iterator)
+    Some(Box::new(final_iterator))
 }
 
 fn apply_local_field_filter<'query, AdapterT: Adapter<'query>>(
