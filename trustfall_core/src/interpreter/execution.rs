@@ -839,6 +839,10 @@ fn apply_fold_specific_filter<'query, AdapterT: Adapter<'query>>(
     )
 }
 
+/// Resolves a tag on a vertex already recorded in this component's contexts.
+///
+/// Not for folds' imported tags. Callers read those directly from [`DataContext`] because
+/// the corresponding vertices belong to an enclosing component, not their own.
 pub(super) fn compute_context_field_with_separate_value<
     'query,
     AdapterT: Adapter<'query>,
@@ -852,48 +856,38 @@ pub(super) fn compute_context_field_with_separate_value<
 ) -> Box<dyn Iterator<Item = (DataContext<V>, TaggedValue)> + 'query> {
     let vertex_id = context_field.vertex_id;
 
-    if let Some(vertex) = component.vertices.get(&vertex_id) {
-        let moved_iterator = iterator.map(move |mut context| {
-            context.suspended_vertices.push(context.active_vertex.take());
-            context.activate_vertex(&vertex_id)
+    let moved_iterator = iterator.map(move |mut context| {
+        context.suspended_vertices.push(context.active_vertex.take());
+        context.activate_vertex(&vertex_id)
+    });
+
+    let type_name = &component.vertices[&vertex_id].type_name;
+    let query = carrier.query.take().expect("query was not returned");
+    let resolve_info = ResolveInfo::new(query, vertex_id, true);
+
+    let context_and_value_iterator = adapter
+        .resolve_property(
+            Box::new(moved_iterator),
+            type_name,
+            &context_field.field_name,
+            &resolve_info,
+        )
+        .map(|(mut context, value)| {
+            let tagged_value = if context.active_vertex.is_some() {
+                TaggedValue::Some(value)
+            } else {
+                // The value is coming from an @optional scope that didn't exist.
+                TaggedValue::NonexistentOptional
+            };
+
+            // Make sure that the context has the same "current" token
+            // as before evaluating the context field.
+            let old_current_token = context.suspended_vertices.pop().unwrap();
+            (context.move_to_vertex(old_current_token), tagged_value)
         });
+    carrier.query = Some(resolve_info.into_inner());
 
-        let type_name = &vertex.type_name;
-        let query = carrier.query.take().expect("query was not returned");
-        let resolve_info = ResolveInfo::new(query, vertex_id, true);
-
-        let context_and_value_iterator = adapter
-            .resolve_property(
-                Box::new(moved_iterator),
-                type_name,
-                &context_field.field_name,
-                &resolve_info,
-            )
-            .map(|(mut context, value)| {
-                let tagged_value = if context.active_vertex.is_some() {
-                    TaggedValue::Some(value)
-                } else {
-                    // The value is coming from an @optional scope that didn't exist.
-                    TaggedValue::NonexistentOptional
-                };
-
-                // Make sure that the context has the same "current" token
-                // as before evaluating the context field.
-                let old_current_token = context.suspended_vertices.pop().unwrap();
-                (context.move_to_vertex(old_current_token), tagged_value)
-            });
-        carrier.query = Some(resolve_info.into_inner());
-
-        Box::new(context_and_value_iterator)
-    } else {
-        // This context field represents an imported tag value from an outer component.
-        // Grab its value from the context itself.
-        let field_ref = FieldRef::ContextField(context_field.clone());
-        Box::new(iterator.map(move |context| {
-            let value = context.imported_tag(&field_ref).clone();
-            (context, value)
-        }))
-    }
+    Box::new(context_and_value_iterator)
 }
 
 pub(super) fn compute_fold_specific_field_with_separate_value<
