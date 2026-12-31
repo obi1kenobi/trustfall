@@ -646,35 +646,36 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         return post_filtered_iterator;
     }
 
-    // Compute the outputs from this fold.
-    let output_names: Vec<_> = fold.component.outputs.keys().cloned().collect();
-
     // We store fold elements exactly as `compute_component()` yields them.
     // Post-fold filters operate on the parent context, so each element
     // still has the component's final `Vid` active when we resolve its outputs.
     let mut inputs_for_direct_component_outputs = (!fold.component.outputs.is_empty())
         .then(|| (adapter.clone(), carrier.clone(), final_active_vid(&fold.component)));
 
+    // Compute the outputs from this fold.
     let fold = fold.clone();
     let final_iterator = post_filtered_iterator.map(move |mut ctx| {
         // The closure already captures `fold`. Read its `eid` and `from_vid`
         // here to avoid capturing separate copies.
         let fold_eid = fold.eid;
         let expanding_from_vid = fold.from_vid;
+
+        // If an enclosing `@optional` left this fold without a source vertex,
+        // all its outputs are `null`, including its count.
+        // With a source but no elements, this fold's count is `0` while
+        // all outputs inside the fold (including nested counts) are empty lists.
         let fold_elements = &ctx.folded_contexts[&fold_eid];
+        let source_exists = fold_elements.is_some();
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
             ctx.vertices[&expanding_from_vid].is_some(),
-            fold_elements.is_some(),
-            "\
-mismatch on whether the fold below {expanding_from_vid:?} was inside an `@optional`: {ctx:?}",
+            source_exists,
+            "`vertices` and `folded_contexts` disagree on whether fold {fold_eid:?} \
+             had a source vertex at {expanding_from_vid:?}: {ctx:?}",
         );
 
         // Add any fold-specific field outputs to the context's folded values.
         for (output_name, fold_specific_field) in &fold.fold_specific_outputs {
-            // If the @fold is inside an @optional that doesn't exist,
-            // its outputs should be `null` rather than empty lists (the usual for empty folds).
-            // Transformed outputs should also be `null` rather than their usual transformed defaults.
             let value = fold_elements.as_ref().map(|elements| match fold_specific_field {
                 FoldSpecificFieldKind::Count => {
                     ValueOrVec::Value(FieldValue::Uint64(elements.len() as u64))
@@ -692,83 +693,88 @@ mismatch on whether the fold below {expanding_from_vid:?} was inside an `@option
             return ctx;
         }
 
-        // Prepare empty vectors for all the outputs from this @fold component.
-        // If the fold-root vertex didn't exist, the default is `null` instead.
-        let default_value =
-            if fold_elements.is_some() { Some(ValueOrVec::Vec(vec![])) } else { None };
-        let mut folded_values: BTreeMap<(Eid, Arc<str>), Option<ValueOrVec>> = output_names
-            .iter()
-            .map(|output| ((fold_eid, output.clone()), default_value.clone()))
-            .collect();
+        let outputs = &fold.component.outputs;
 
-        // Don't bother trying to resolve property values on this @fold when it's empty.
-        // Skip the adapter resolve_property() calls and add the empty output values directly.
-        let fold_contains_elements = fold_elements.as_ref().map(|e| !e.is_empty()).unwrap_or(false);
-        if !fold_contains_elements {
-            // We need to make sure any outputs from any nested @fold components (recursively)
-            // are set to the default value (empty list if the @fold existed and was empty,
-            // null if it didn't exist because it was inside an @optional).
+        // Keep the vector in `ctx.folded_contexts` so later filters can use
+        // its length as the fold's count. Clone it so we can pass
+        // the output iterator to `resolve_output_properties()` when needed.
+        // That requires an iterator valid for `'query`, which can outlive `ctx`.
+        let elements = fold_elements.clone().unwrap_or_default();
+
+        // Set the defaults directly to avoid unnecessary adapter calls.
+        // Even with an empty iterator, `resolve_output_properties()` calls
+        // `resolve_property()` once per property output.
+        if elements.is_empty() {
+            // This fold is either empty (`Some(vec![])`) or non-existent (`None`).
+            // Initialize the correct default value based on which of those two is the case.
+            let default_value = source_exists.then(|| ValueOrVec::Vec(Vec::new()));
+            for name in outputs.keys() {
+                ctx.folded_values
+                    .insert_or_error((fold_eid, name.clone()), default_value.clone())
+                    .expect("this fold output was already computed");
+            }
+
+            // With no elements to supply nested output names in `folded_values`,
+            // walk the query to set defaults at every depth.
             let mut queue: Vec<_> = fold.component.folds.values().collect();
             while let Some(inner_fold) = queue.pop() {
-                for output in inner_fold.fold_specific_outputs.keys() {
-                    folded_values.insert((inner_fold.eid, output.clone()), default_value.clone());
-                }
-                for output in inner_fold.component.outputs.keys() {
-                    folded_values.insert((inner_fold.eid, output.clone()), default_value.clone());
+                for name in inner_fold
+                    .fold_specific_outputs
+                    .keys()
+                    .chain(inner_fold.component.outputs.keys())
+                {
+                    ctx.folded_values
+                        .insert_or_error((inner_fold.eid, name.clone()), default_value.clone())
+                        .expect("this fold output was already computed");
                 }
                 queue.extend(inner_fold.component.folds.values());
             }
-        } else {
-            // Iterate through the elements of the fold and get the values we need.
-            let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> = Box::new(
-                fold_elements.as_ref().expect("fold did not contain elements").clone().into_iter(),
+            return ctx;
+        }
+
+        let element_count = elements.len();
+        let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> =
+            Box::new(elements.into_iter());
+        if let Some((adapter, carrier, active_vid)) = &mut inputs_for_direct_component_outputs {
+            output_iterator = resolve_output_properties(
+                adapter.as_ref(),
+                carrier,
+                &fold.component,
+                *active_vid,
+                output_iterator,
             );
-            if let Some((adapter, carrier, active_vid)) = &mut inputs_for_direct_component_outputs {
-                // As at the query root, resolve properties in `output_names` order.
-                output_iterator = resolve_output_properties(
-                    adapter.as_ref(),
-                    carrier,
-                    &fold.component,
-                    *active_vid,
-                    output_iterator,
-                );
+        }
+
+        let mut columns: Vec<_> =
+            (0..outputs.len()).map(|_| Vec::with_capacity(element_count)).collect();
+        let mut nested_columns = BTreeMap::new();
+        for folded_context in output_iterator {
+            // `resolve_output_properties()` produces values in the same order
+            // that `outputs.keys()` visits output names, including aliases.
+            // That lets us fill the columns here and name them by position below.
+            // The length check rules out silent truncation by `zip()`.
+            assert_eq!(folded_context.values.len(), columns.len());
+            for (column, value) in columns.iter_mut().zip(folded_context.values) {
+                column.push(ValueOrVec::Value(value));
             }
 
-            for mut folded_context in output_iterator {
-                for (key, value) in folded_context.folded_values {
-                    folded_values
-                        .entry(key)
-                        .or_insert_with(|| Some(ValueOrVec::Vec(vec![])))
-                        .as_mut()
-                        .expect("not Some")
-                        .as_mut_vec()
-                        .expect("not a Vec")
-                        .push(value.unwrap_or(ValueOrVec::Value(FieldValue::Null)));
-                }
-
-                // We pushed values onto folded_context.values with output names in increasing order
-                // and we are now popping from the back. That means we're getting the highest name
-                // first, so we should reverse our output_names iteration order.
-                for output in output_names.iter().rev() {
-                    let value = folded_context.values.pop().unwrap();
-                    folded_values
-                        .get_mut(&(fold_eid, output.clone()))
-                        .expect("key not present")
-                        .as_mut()
-                        .expect("value was None")
-                        .as_mut_vec()
-                        .expect("not a Vec")
-                        .push(ValueOrVec::Value(value));
-                }
+            // Each element has an entry for every nested output.
+            // A missing source contributes `null` so later values stay aligned.
+            for (key, value) in folded_context.folded_values {
+                nested_columns
+                    .entry(key)
+                    .or_insert_with(|| Vec::with_capacity(element_count))
+                    .push(value.unwrap_or(ValueOrVec::Value(FieldValue::Null)));
             }
-        };
+        }
 
-        let prior_folded_values_count = ctx.folded_values.len();
-        let new_folded_values_count = folded_values.len();
-        ctx.folded_values.extend(folded_values);
-
-        // Ensure the merged maps had disjoint keys.
-        assert_eq!(ctx.folded_values.len(), prior_folded_values_count + new_folded_values_count);
+        let direct_columns =
+            outputs.keys().zip(columns).map(|(name, column)| ((fold_eid, name.clone()), column));
+        for (key, column) in direct_columns.chain(nested_columns) {
+            ctx.folded_values
+                .insert_or_error(key, Some(ValueOrVec::Vec(column)))
+                .expect("this fold output was already computed");
+        }
 
         ctx
     });

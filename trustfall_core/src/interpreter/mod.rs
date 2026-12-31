@@ -74,7 +74,16 @@ pub struct DataContext<Vertex> {
     vertices: BTreeMap<Vid, Option<Vertex>>,
     values: Vec<FieldValue>,
     suspended_vertices: Vec<Option<Vertex>>,
+
+    /// Each `@fold` evaluated in this context so far has an entry.
+    /// `None` means an enclosing `@optional` left the fold without a source vertex.
+    /// With a source vertex, the entry is `Some` even if no elements were collected.
+    ///
+    /// If the query only needs to check a lower bound on the count,
+    /// we may stop collecting at that bound. The actual count can then
+    /// exceed the vector's length.
     folded_contexts: BTreeMap<Eid, Option<Vec<DataContext<Vertex>>>>,
+
     folded_values: BTreeMap<(Eid, Arc<str>), Option<ValueOrVec>>,
     piggyback: Option<Vec<DataContext<Vertex>>>,
     imported_tags: Option<Arc<BTreeMap<FieldRef, TaggedValue>>>,
@@ -218,15 +227,6 @@ impl<Vertex> DataContext<Vertex> {
 enum ValueOrVec {
     Value(FieldValue),
     Vec(Vec<ValueOrVec>),
-}
-
-impl ValueOrVec {
-    fn as_mut_vec(&mut self) -> Option<&mut Vec<ValueOrVec>> {
-        match self {
-            ValueOrVec::Value(_) => None,
-            ValueOrVec::Vec(v) => Some(v),
-        }
-    }
 }
 
 impl From<ValueOrVec> for FieldValue {
