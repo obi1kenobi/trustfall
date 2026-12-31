@@ -68,11 +68,23 @@ pub(crate) enum TaggedValue {
 }
 
 /// A partial result of a Trustfall query within the interpreter defined in this module.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct DataContext<Vertex> {
     active_vertex: Option<Vertex>,
     vertices: BTreeMap<Vid, Option<Vertex>>,
     values: Vec<FieldValue>,
+
+    /// Allocated on first use. `None` is equivalent to an empty [`ContextExtras`].
+    extras: Option<Box<ContextExtras<Vertex>>>,
+}
+
+/// State for folds, recursion, and tag lookups. Resolvers pass each [`DataContext`]
+/// by value, so we keep this state in a single box to move only a pointer.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ContextExtras<Vertex> {
+    /// Active vertices to restore after completing an intervening operation,
+    /// such as resolving a tag or expanding a recursive edge.
+    /// A missing `@optional` vertex takes a slot too, so restoring it yields `None`.
     suspended_vertices: Vec<Option<Vertex>>,
 
     /// Each `@fold` evaluated in this context so far has an entry.
@@ -84,8 +96,20 @@ pub struct DataContext<Vertex> {
     /// exceed the vector's length.
     folded_contexts: BTreeMap<Eid, Option<Vec<DataContext<Vertex>>>>,
 
+    /// Outputs keyed by the declaring fold's edge ID and the output name.
+    /// A fold's count is a scalar and its property outputs are lists.
+    /// Each enclosing fold adds one list level.
+    ///
+    /// A fold with no source vertex stores `None` for each output. This becomes
+    /// `null` in the result row or a `null` entry in the enclosing fold's list.
     folded_values: BTreeMap<(Eid, Arc<str>), Option<ValueOrVec>>,
+
+    /// Ancestor contexts to emit before this one when `@recurse` finishes.
     piggyback: Option<Vec<DataContext<Vertex>>>,
+
+    /// Tagged values inherited from enclosing components,
+    /// plus any this context collects for the next fold.
+    /// Fold elements share the map until one of them adds or removes a tag.
     imported_tags: Option<Arc<BTreeMap<FieldRef, TaggedValue>>>,
 }
 
@@ -128,28 +152,7 @@ impl<Vertex> DataContext<Vertex> {
     /// you almost certainly *should not* be using this function.
     /// You're probably looking for [`DataContext::active_vertex()`] instead.
     pub fn map<Other>(self, mapper: &mut impl FnMut(Vertex) -> Other) -> DataContext<Other> {
-        DataContext {
-            active_vertex: self.active_vertex.map(&mut *mapper),
-            vertices: self.vertices.into_iter().map(|(k, v)| (k, v.map(&mut *mapper))).collect(),
-            values: self.values,
-            suspended_vertices: self
-                .suspended_vertices
-                .into_iter()
-                .map(|v| v.map(&mut *mapper))
-                .collect(),
-            folded_contexts: self
-                .folded_contexts
-                .into_iter()
-                .map(|(k, ctxs)| {
-                    (k, ctxs.map(|v| v.into_iter().map(|ctx| ctx.map(&mut *mapper)).collect()))
-                })
-                .collect(),
-            folded_values: self.folded_values,
-            piggyback: self
-                .piggyback
-                .map(|v| v.into_iter().map(|ctx| ctx.map(&mut *mapper)).collect()),
-            imported_tags: self.imported_tags,
-        }
+        self.flat_map(&mut |vertex| Some(mapper(vertex)))
     }
 
     /// Map each `Vertex` to `Option<Other>`, thus converting `Self` to `DataContext<Other>`.
@@ -171,6 +174,48 @@ impl<Vertex> DataContext<Vertex> {
                 .map(|(k, v)| (k, v.and_then(&mut *mapper)))
                 .collect::<BTreeMap<Vid, Option<T>>>(),
             values: self.values,
+            extras: self.extras.map(|extras| Box::new(extras.flat_map(mapper))),
+        }
+    }
+
+    fn import_tag(&mut self, field: FieldRef, value: TaggedValue) {
+        let extras = self.extras.get_or_insert_default();
+        Arc::make_mut(extras.imported_tags.get_or_insert_default())
+            .insert_or_error(field, value)
+            .expect("field already imported");
+    }
+
+    fn imported_tag(&self, field: &FieldRef) -> &TaggedValue {
+        let tags = self.extras.as_ref().and_then(|extras| extras.imported_tags.as_ref());
+        &tags.expect("missing imported tags")[field]
+    }
+
+    /// Returns `None` if the saved vertex was missing, as can happen with `@optional`.
+    /// Panics if the stack is empty.
+    fn pop_suspended_vertex(&mut self) -> Option<Vertex> {
+        self.extras
+            .as_mut()
+            .and_then(|extras| extras.suspended_vertices.pop())
+            .expect("no vertex was suspended")
+    }
+}
+
+// Deriving `Default` would require the adapter's vertex type to implement it too.
+impl<Vertex> Default for ContextExtras<Vertex> {
+    fn default() -> Self {
+        Self {
+            suspended_vertices: Vec::new(),
+            folded_contexts: BTreeMap::new(),
+            folded_values: BTreeMap::new(),
+            piggyback: None,
+            imported_tags: None,
+        }
+    }
+}
+
+impl<Vertex> ContextExtras<Vertex> {
+    fn flat_map<T>(self, mapper: &mut impl FnMut(Vertex) -> Option<T>) -> ContextExtras<T> {
+        ContextExtras {
             suspended_vertices: self
                 .suspended_vertices
                 .into_iter()
@@ -189,16 +234,6 @@ impl<Vertex> DataContext<Vertex> {
                 .map(|v| v.into_iter().map(|ctx| ctx.flat_map(&mut *mapper)).collect()),
             imported_tags: self.imported_tags,
         }
-    }
-
-    fn import_tag(&mut self, field: FieldRef, value: TaggedValue) {
-        Arc::make_mut(self.imported_tags.get_or_insert_default())
-            .insert_or_error(field, value)
-            .expect("field already imported");
-    }
-
-    fn imported_tag(&self, field: &FieldRef) -> &TaggedValue {
-        &self.imported_tags.as_ref().expect("missing imported tags")[field]
     }
 
     fn remove_imports(&mut self, fields: &[FieldRef]) {
@@ -221,6 +256,19 @@ impl<Vertex> DataContext<Vertex> {
             }
         }
     }
+
+    fn into_boxed_if_needed(self) -> Option<Box<Self>> {
+        if self.suspended_vertices.is_empty()
+            && self.folded_contexts.is_empty()
+            && self.folded_values.is_empty()
+            && self.piggyback.is_none()
+            && self.imported_tags.is_none()
+        {
+            None
+        } else {
+            Some(Box::new(self))
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -238,6 +286,8 @@ impl From<ValueOrVec> for FieldValue {
     }
 }
 
+// Recorded traces store the fields of `ContextExtras` directly on the context.
+// Reading them only under `extras` would silently replace them with defaults.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(bound = "Vertex: Debug + Clone + Serialize + DeserializeOwned")]
 struct SerializableContext<Vertex> {
@@ -259,38 +309,43 @@ struct SerializableContext<Vertex> {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     piggyback: Option<Vec<DataContext<Vertex>>>,
 
-    /// Tagged values imported from an ancestor component of the one currently being evaluated.
+    /// Tagged values inherited from enclosing components,
+    /// plus any this context collects for the next fold.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     imported_tags: BTreeMap<FieldRef, TaggedValue>,
 }
 
 impl<Vertex> From<SerializableContext<Vertex>> for DataContext<Vertex> {
     fn from(context: SerializableContext<Vertex>) -> Self {
-        Self {
-            active_vertex: context.active_vertex,
-            vertices: context.vertices,
-            values: context.values,
+        let extras = ContextExtras {
             suspended_vertices: context.suspended_vertices,
             folded_contexts: context.folded_contexts,
             folded_values: context.folded_values,
             piggyback: context.piggyback,
             imported_tags: (!context.imported_tags.is_empty())
                 .then(|| Arc::new(context.imported_tags)),
+        };
+        Self {
+            active_vertex: context.active_vertex,
+            vertices: context.vertices,
+            values: context.values,
+            extras: extras.into_boxed_if_needed(),
         }
     }
 }
 
 impl<Vertex> From<DataContext<Vertex>> for SerializableContext<Vertex> {
     fn from(context: DataContext<Vertex>) -> Self {
+        let extras = context.extras.map(|extras| *extras).unwrap_or_default();
         Self {
             active_vertex: context.active_vertex,
             vertices: context.vertices,
             values: context.values,
-            suspended_vertices: context.suspended_vertices,
-            folded_contexts: context.folded_contexts,
-            folded_values: context.folded_values,
-            piggyback: context.piggyback,
-            imported_tags: context.imported_tags.as_deref().cloned().unwrap_or_default(),
+            suspended_vertices: extras.suspended_vertices,
+            folded_contexts: extras.folded_contexts,
+            folded_values: extras.folded_values,
+            piggyback: extras.piggyback,
+            imported_tags: extras.imported_tags.as_deref().cloned().unwrap_or_default(),
         }
     }
 }
@@ -299,13 +354,9 @@ impl<Vertex: Clone + Debug> DataContext<Vertex> {
     pub fn new(vertex: Option<Vertex>) -> DataContext<Vertex> {
         DataContext {
             active_vertex: vertex,
-            piggyback: None,
             vertices: Default::default(),
             values: Default::default(),
-            suspended_vertices: Default::default(),
-            folded_contexts: Default::default(),
-            folded_values: Default::default(),
-            imported_tags: Default::default(),
+            extras: None,
         }
     }
 
@@ -314,16 +365,7 @@ impl<Vertex: Clone + Debug> DataContext<Vertex> {
     }
 
     fn activate_vertex(self, vid: &Vid) -> DataContext<Vertex> {
-        DataContext {
-            active_vertex: self.vertices[vid].clone(),
-            vertices: self.vertices,
-            values: self.values,
-            suspended_vertices: self.suspended_vertices,
-            folded_contexts: self.folded_contexts,
-            folded_values: self.folded_values,
-            piggyback: self.piggyback,
-            imported_tags: self.imported_tags,
-        }
+        DataContext { active_vertex: self.vertices[vid].clone(), ..self }
     }
 
     fn split_and_move_to_vertex(&self, new_vertex: Option<Vertex>) -> DataContext<Vertex> {
@@ -331,64 +373,55 @@ impl<Vertex: Clone + Debug> DataContext<Vertex> {
             active_vertex: new_vertex,
             vertices: self.vertices.clone(),
             values: self.values.clone(),
-            suspended_vertices: self.suspended_vertices.clone(),
-            folded_contexts: self.folded_contexts.clone(),
-            folded_values: self.folded_values.clone(),
-            piggyback: None,
-            imported_tags: self.imported_tags.clone(),
+            extras: self.extras.as_ref().and_then(|extras| {
+                ContextExtras {
+                    suspended_vertices: extras.suspended_vertices.clone(),
+                    folded_contexts: extras.folded_contexts.clone(),
+                    folded_values: extras.folded_values.clone(),
+                    // Leave the ancestors on the source. Copying them into each
+                    // neighbor would emit them once per branch of `@recurse`.
+                    piggyback: None,
+                    imported_tags: extras.imported_tags.clone(),
+                }
+                .into_boxed_if_needed()
+            }),
         }
     }
 
     fn move_to_vertex(self, new_vertex: Option<Vertex>) -> DataContext<Vertex> {
-        DataContext {
-            active_vertex: new_vertex,
-            vertices: self.vertices,
-            values: self.values,
-            suspended_vertices: self.suspended_vertices,
-            folded_contexts: self.folded_contexts,
-            folded_values: self.folded_values,
-            piggyback: self.piggyback,
-            imported_tags: self.imported_tags,
-        }
+        DataContext { active_vertex: new_vertex, ..self }
     }
 
     fn ensure_suspended(mut self) -> DataContext<Vertex> {
-        if let Some(vertex) = self.active_vertex {
-            self.suspended_vertices.push(Some(vertex));
-            DataContext {
-                active_vertex: None,
-                vertices: self.vertices,
-                values: self.values,
-                suspended_vertices: self.suspended_vertices,
-                folded_contexts: self.folded_contexts,
-                folded_values: self.folded_values,
-                piggyback: self.piggyback,
-                imported_tags: self.imported_tags,
-            }
-        } else {
-            self
+        if let Some(vertex) = self.active_vertex.take() {
+            self.extras.get_or_insert_default().suspended_vertices.push(Some(vertex));
         }
+        self
     }
 
     fn ensure_unsuspended(mut self) -> DataContext<Vertex> {
-        match self.active_vertex {
-            None => {
-                let active_vertex = self.suspended_vertices.pop().unwrap();
-                DataContext {
-                    active_vertex,
-                    vertices: self.vertices,
-                    values: self.values,
-                    suspended_vertices: self.suspended_vertices,
-                    folded_contexts: self.folded_contexts,
-                    folded_values: self.folded_values,
-                    piggyback: self.piggyback,
-                    imported_tags: self.imported_tags,
-                }
-            }
-            Some(_) => self,
+        if self.active_vertex.is_none() {
+            self.active_vertex = self.pop_suspended_vertex();
         }
+        self
     }
 }
+
+impl<Vertex: PartialEq> PartialEq for DataContext<Vertex> {
+    fn eq(&self, other: &Self) -> bool {
+        // Restoring a suspended vertex can leave the box allocated but empty.
+        // Traces omit empty fields, so replay must treat a missing box the same way.
+        let empty = ContextExtras::default();
+        let left_extras = self.extras.as_deref().unwrap_or(&empty);
+        let right_extras = other.extras.as_deref().unwrap_or(&empty);
+        self.active_vertex == other.active_vertex
+            && self.vertices == other.vertices
+            && self.values == other.values
+            && left_extras == right_extras
+    }
+}
+
+impl<Vertex: Eq> Eq for DataContext<Vertex> {}
 
 impl<Vertex> Serialize for DataContext<Vertex>
 where
