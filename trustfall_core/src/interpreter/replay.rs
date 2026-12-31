@@ -598,6 +598,11 @@ mod tests {
         assert_eq!(expected_ir.arguments, test_data.trace.arguments);
 
         assert_interpreted_results(&test_data.trace, &test_outputs.results, true);
+
+        // Ensure that traces round-trip through RON correctly.
+        let serialized = ron::to_string(&test_data.trace).expect("failed to serialize trace");
+        let deserialized = ron::from_str(&serialized).expect("failed to deserialize trace");
+        assert_eq!(test_data.trace, deserialized);
     }
 
     fn check_filesystem_trace(
