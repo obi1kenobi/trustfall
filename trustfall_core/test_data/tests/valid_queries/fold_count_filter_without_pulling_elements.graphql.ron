@@ -1,0 +1,45 @@
+TestGraphQLQuery (
+    // A count filter with an upper bound can rule out every input to the
+    // next fold. Trustfall can then skip calling `resolve_neighbors()` for
+    // that fold. The trace catches two cases where checking for a first
+    // input would read data too early but still return the same rows.
+    //
+    // At the root, the caller might never request a row. Testing `count <= 1`
+    // on `predecessor` while building the result iterator would already read
+    // the first `Number`. The trace must show calls for both `predecessor`
+    // and `successor` before that first read.
+    //
+    // The outer `successor` fold should never read a neighbor for either number.
+    // Both `count >= 0` and `count > -1` pass at zero, and no output or tag
+    // needs the elements or the exact count. Clamping the bound in `count > -1`
+    // to zero would make Trustfall look for a match as if testing `count > 0`.
+    //
+    // Keep the otherwise unused inner `predecessor` fold. Checking whether
+    // any inputs pass `count = 0` on the inner `successor` would read the first
+    // neighbor of the outer `successor`. Removing the second fold would hide
+    // this bug because Trustfall only makes that check before a later fold.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 1, max: 2) {
+        value @output
+
+        predecessor @fold @transform(op: "count")
+                    @filter(op: "<=", value: ["$one"])
+
+        successor @fold @transform(op: "count")
+                  @filter(op: ">=", value: ["$zero"])
+                  @filter(op: ">", value: ["$neg_one"]) {
+            successor @fold @transform(op: "count")
+                      @filter(op: "=", value: ["$zero"])
+
+            predecessor @fold
+        }
+    }
+}"#,
+    arguments: {
+        "neg_one": Int64(-1),
+        "one": Int64(1),
+        "zero": Int64(0),
+    },
+)

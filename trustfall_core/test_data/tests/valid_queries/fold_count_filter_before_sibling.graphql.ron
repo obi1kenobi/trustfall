@@ -1,0 +1,48 @@
+TestGraphQLQuery (
+    // For each predecessor p, the outer fold visits the composite numbers
+    // among p, 2p and 3p. For each such multiple x, the inner fold counts
+    // how many of x and 2x exceed 9. Only multiples with count 1 qualify
+    // for `successor`.
+    //
+    // The trace checks when Trustfall skips calling `resolve_neighbors()`
+    // for `successor`. A call with an empty iterator would give the same
+    // result as skipping the call.
+    //
+    // Trustfall discards a multiple as soon as its count exceeds 1. Once it
+    // finds a multiple with count 0 or 1, it calls the adapter for `successor`.
+    // The iterator it passes must still filter out multiples with count 0.
+    //
+    // For input 5, the predecessor is 4. Its multiples 4, 8 and 12 have
+    // counts 0, 1 and 2. The trace shows the call for `successor` after
+    // Trustfall computes the count for 4, before it knows the count for 8.
+    // The iterator must yield only 8. For input 4, it must yield 6 and 9
+    // in that order.
+    //
+    // Trustfall should skip the call for inputs 0, 1, 2 and 6. Input 0 has
+    // no predecessor, so the outer fold returns `null` without running its body.
+    // Inputs 1 and 2 have predecessors 0 and 1, with no composite multiples
+    // here. Input 6 has predecessor 5, whose multiples 10 and 15 both have
+    // count 2. These last three inputs all produce `[]`.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 0, max: 6) {
+        predecessor @optional {
+            multiple(max: 3) @fold {
+                multiple(max: 2) @fold @transform(op: "count")
+                                 @filter(op: "=", value: ["$one"]) {
+                    value @filter(op: ">", value: ["$nine"])
+                }
+
+                successor @fold {
+                    value @output
+                }
+            }
+        }
+    }
+}"#,
+    arguments: {
+        "one": Int64(1),
+        "nine": Int64(9),
+    },
+)
