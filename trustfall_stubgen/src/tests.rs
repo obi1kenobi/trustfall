@@ -175,6 +175,19 @@ fn test_schema(name: &str) {
 }
 
 #[test]
+fn readme_example_schema() {
+    let readme = std::fs::read_to_string("README.md").expect("failed to read README.md");
+    let schema = std::fs::read_to_string("test_data/readme_example.graphql")
+        .expect("failed to read schema file");
+    assert!(
+        readme.contains(&format!("```graphql\n{schema}```")),
+        "the README example doesn't match test_data/readme_example.graphql"
+    );
+
+    test_schema("readme_example")
+}
+
+#[test]
 fn hackernews_schema() {
     test_schema("hackernews")
 }
