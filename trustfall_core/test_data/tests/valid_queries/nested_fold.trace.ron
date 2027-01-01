@@ -850,13 +850,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(10)),
-                    Value(Int64(20)),
-                    Value(Int64(30)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(15, [
@@ -910,13 +903,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(15)),
-                    Value(Int64(30)),
-                    Value(Int64(45)),
-                  ])),
                 },
               ),
             ]),
@@ -1004,13 +990,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(10)),
-                    Value(Int64(20)),
-                    Value(Int64(30)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(15, [
@@ -1064,13 +1043,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(15)),
-                    Value(Int64(30)),
-                    Value(Int64(45)),
-                  ])),
                 },
               ),
             ]),
@@ -2288,13 +2260,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(6)),
-                    Value(Int64(12)),
-                    Value(Int64(18)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(12, [
@@ -2347,13 +2312,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(12)),
-                    Value(Int64(24)),
-                    Value(Int64(36)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(18, [
@@ -2405,13 +2363,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(18)),
-                    Value(Int64(36)),
-                    Value(Int64(54)),
-                  ])),
                 },
               ),
             ]),
@@ -2509,13 +2460,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(6)),
-                    Value(Int64(12)),
-                    Value(Int64(18)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(12, [
@@ -2568,13 +2512,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(12)),
-                    Value(Int64(24)),
-                    Value(Int64(36)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(18, [
@@ -2626,13 +2563,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(18)),
-                    Value(Int64(36)),
-                    Value(Int64(54)),
-                  ])),
                 },
               ),
             ]),
@@ -3525,13 +3455,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(14)),
-                    Value(Int64(28)),
-                    Value(Int64(42)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(21, [
@@ -3585,13 +3508,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(21)),
-                    Value(Int64(42)),
-                    Value(Int64(63)),
-                  ])),
                 },
               ),
             ]),
@@ -3679,13 +3595,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(14)),
-                    Value(Int64(28)),
-                    Value(Int64(42)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Composite(CompositeNumber(21, [
@@ -3739,13 +3648,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "mult"): Some(Vec([
-                    Value(Int64(21)),
-                    Value(Int64(42)),
-                    Value(Int64(63)),
-                  ])),
                 },
               ),
             ]),

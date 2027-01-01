@@ -507,10 +507,6 @@ TestInterpreterOutputTrace(
                 folded_contexts: {
                   Eid(5): None,
                 },
-                folded_values: {
-                  (Eid(5), "count"): None,
-                  (Eid(6), "nested"): None,
-                },
               ),
             ]),
           },
@@ -548,10 +544,6 @@ TestInterpreterOutputTrace(
                 },
                 folded_contexts: {
                   Eid(5): None,
-                },
-                folded_values: {
-                  (Eid(5), "count"): None,
-                  (Eid(6), "nested"): None,
                 },
               ),
             ]),
@@ -1018,11 +1010,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(6), "nested"): Some(Vec([
-                    Value(Int64(1)),
-                  ])),
-                },
               ),
             ]),
           },
@@ -1063,11 +1050,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(6), "nested"): Some(Vec([
-                    Value(Int64(1)),
-                  ])),
                 },
               ),
             ]),
@@ -1241,11 +1223,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(6), "nested"): Some(Vec([
-                    Value(Int64(1)),
-                  ])),
-                },
               ),
             ]),
           },
@@ -1287,11 +1264,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(6), "nested"): Some(Vec([
-                    Value(Int64(1)),
-                  ])),
                 },
               ),
             ]),
@@ -1357,21 +1329,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(6), "nested"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(5), "count"): Some(Value(Uint64(1))),
-                  (Eid(6), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
                 },
               ),
             ]),
@@ -1429,21 +1388,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(6), "nested"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(5), "count"): Some(Value(Uint64(1))),
-                  (Eid(6), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
                 },
               ),
             ]),

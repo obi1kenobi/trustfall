@@ -607,20 +607,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "nested"): Some(Vec([
-                          Value(Int64(6)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(6)),
-                    ]),
-                  ])),
                 },
               ),
               SerializableContext(
@@ -663,20 +651,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "nested"): Some(Vec([
-                          Value(Int64(8)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(8)),
-                    ]),
-                  ])),
                 },
               ),
             ]),
@@ -747,20 +723,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "nested"): Some(Vec([
-                          Value(Int64(6)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(6)),
-                    ]),
-                  ])),
                 },
               ),
               SerializableContext(
@@ -803,20 +767,8 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "nested"): Some(Vec([
-                          Value(Int64(8)),
-                        ])),
-                      },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "nested"): Some(Vec([
-                    Vec([
-                      Value(Int64(8)),
-                    ]),
-                  ])),
                 },
               ),
             ]),
