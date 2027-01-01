@@ -95,6 +95,20 @@ guide for Python is forthcoming ([tracking
 issue](https://github.com/obi1kenobi/trustfall/issues/16)); in the meantime, the
 best resource is the Python bindings' [test suite](./pytrustfall/trustfall/tests/test_execution.py).
 
+## Performance
+
+Most of the time in a query is usually spent in the adapter, for example waiting on an API
+or reading files, and not in Trustfall itself. If a query is slow, look at the adapter first.
+
+The exception is debug builds, where Trustfall can be around 10x slower. To keep your own crate in
+debug mode but compile its dependencies, including Trustfall, with optimizations, add this to
+your `Cargo.toml`:
+```toml
+[profile.dev.package."*"]
+opt-level = 3
+```
+Dependencies are only rebuilt when they change, so the longer compile is a one-time cost.
+
 ## Directory Registry
 
 - [`trustfall`](./trustfall/) is a façade crate. This is the preferred way to use Trustfall.
