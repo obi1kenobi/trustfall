@@ -102,6 +102,9 @@ struct ContextExtras<Vertex> {
     ///
     /// A fold with no source vertex stores `None` for each output. This becomes
     /// `null` in the result row or a `null` entry in the enclosing fold's list.
+    ///
+    /// An enclosing fold moves these values into its output lists, leaving
+    /// this map empty even when `folded_contexts` still contains elements.
     folded_values: BTreeMap<(Eid, Arc<str>), Option<ValueOrVec>>,
 
     /// Ancestor contexts to emit before this one when `@recurse` finishes.

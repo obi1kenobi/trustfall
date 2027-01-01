@@ -519,9 +519,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "counts"): Some(Value(Uint64(1))),
-                      },
                       imported_tags: {
                         FoldSpecificField(FoldSpecificField(
                           fold_eid: Eid(1),
@@ -531,11 +528,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "counts"): Some(Vec([
-                    Value(Uint64(1)),
-                  ])),
                 },
                 imported_tags: {
                   FoldSpecificField(FoldSpecificField(
@@ -578,9 +570,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "counts"): Some(Value(Uint64(1))),
-                      },
                       imported_tags: {
                         FoldSpecificField(FoldSpecificField(
                           fold_eid: Eid(1),
@@ -590,11 +579,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "counts"): Some(Vec([
-                    Value(Uint64(1)),
-                  ])),
                 },
                 imported_tags: {
                   FoldSpecificField(FoldSpecificField(
@@ -683,9 +667,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "counts"): Some(Value(Uint64(1))),
-                      },
                       imported_tags: {
                         FoldSpecificField(FoldSpecificField(
                           fold_eid: Eid(1),
@@ -695,11 +676,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "counts"): Some(Vec([
-                    Value(Uint64(1)),
-                  ])),
                 },
                 imported_tags: {
                   FoldSpecificField(FoldSpecificField(
@@ -742,9 +718,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(4), "counts"): Some(Value(Uint64(1))),
-                      },
                       imported_tags: {
                         FoldSpecificField(FoldSpecificField(
                           fold_eid: Eid(1),
@@ -754,11 +727,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(4), "counts"): Some(Vec([
-                    Value(Uint64(1)),
-                  ])),
                 },
                 imported_tags: {
                   FoldSpecificField(FoldSpecificField(

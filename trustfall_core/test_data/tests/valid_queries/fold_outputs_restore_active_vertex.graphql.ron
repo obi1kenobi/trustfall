@@ -1,0 +1,24 @@
+TestGraphQLQuery (
+    // Each fold element ends the traversal at the second `predecessor`.
+    // For 1 that vertex is missing. For 2 it's 0.
+    //
+    // Resolving outputs in name order switches back to the first predecessor
+    // for `previous`. Keep the root `value` output so its resolver's trace
+    // shows whether the second predecessor was restored.
+    schema_name: "numbers",
+    query: r#"
+{
+    Number(min: 1, max: 2) {
+        value @output
+
+        predecessor @fold {
+            previous: value @output
+
+            predecessor @optional {
+                earlier: value @output
+            }
+        }
+    }
+}"#,
+    arguments: {},
+)

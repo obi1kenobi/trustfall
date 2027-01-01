@@ -1031,14 +1031,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(3), "below"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                        (Eid(4), "above"): Some(Vec([
-                          Value(Int64(3)),
-                        ])),
-                      },
                       imported_tags: {
                         ContextField(ContextField(
                           vertex_id: Vid(1),
@@ -1048,18 +1040,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "below"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
-                  (Eid(4), "above"): Some(Vec([
-                    Vec([
-                      Value(Int64(3)),
-                    ]),
-                  ])),
                 },
                 imported_tags: {
                   ContextField(ContextField(
@@ -1153,14 +1133,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(3), "below"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                        (Eid(4), "above"): Some(Vec([
-                          Value(Int64(3)),
-                        ])),
-                      },
                       imported_tags: {
                         ContextField(ContextField(
                           vertex_id: Vid(1),
@@ -1170,18 +1142,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "below"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
-                  (Eid(4), "above"): Some(Vec([
-                    Vec([
-                      Value(Int64(3)),
-                    ]),
-                  ])),
                 },
                 imported_tags: {
                   ContextField(ContextField(
@@ -1275,14 +1235,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(3), "below"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                        (Eid(4), "above"): Some(Vec([
-                          Value(Int64(3)),
-                        ])),
-                      },
                       imported_tags: {
                         ContextField(ContextField(
                           vertex_id: Vid(1),
@@ -1292,18 +1244,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "below"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
-                  (Eid(4), "above"): Some(Vec([
-                    Vec([
-                      Value(Int64(3)),
-                    ]),
-                  ])),
                 },
                 imported_tags: {
                   ContextField(ContextField(
@@ -1404,14 +1344,6 @@ TestInterpreterOutputTrace(
                           ),
                         ]),
                       },
-                      folded_values: {
-                        (Eid(3), "below"): Some(Vec([
-                          Value(Int64(1)),
-                        ])),
-                        (Eid(4), "above"): Some(Vec([
-                          Value(Int64(3)),
-                        ])),
-                      },
                       imported_tags: {
                         ContextField(ContextField(
                           vertex_id: Vid(1),
@@ -1421,18 +1353,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "below"): Some(Vec([
-                    Vec([
-                      Value(Int64(1)),
-                    ]),
-                  ])),
-                  (Eid(4), "above"): Some(Vec([
-                    Vec([
-                      Value(Int64(3)),
-                    ]),
-                  ])),
                 },
                 imported_tags: {
                   ContextField(ContextField(

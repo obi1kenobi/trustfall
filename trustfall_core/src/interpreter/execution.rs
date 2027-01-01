@@ -51,7 +51,7 @@ pub fn interpret_ir<'query, AdapterT: Adapter<'query> + 'query>(
     let component = &ir_query.root_component;
     let (iterator, active_vid) =
         compute_component(&adapter, &mut carrier, component, iterator, false);
-    let iterator =
+    let (iterator, _) =
         resolve_output_properties(adapter.as_ref(), &mut carrier, component, active_vid, iterator);
     Ok(construct_outputs(&query, iterator))
 }
@@ -194,7 +194,7 @@ fn resolve_output_properties<'query, AdapterT: Adapter<'query>>(
     component: &IRQueryComponent,
     mut active_vid: Vid,
     mut output_iterator: ContextIterator<'query, AdapterT::Vertex>,
-) -> ContextIterator<'query, AdapterT::Vertex> {
+) -> (ContextIterator<'query, AdapterT::Vertex>, Vid) {
     let mut query = carrier.query.take().expect("query was not returned");
 
     // `BTreeMap` visits values in key order, so calls to `resolve_property()`
@@ -233,7 +233,7 @@ fn resolve_output_properties<'query, AdapterT: Adapter<'query>>(
     }
 
     carrier.query = Some(query);
-    output_iterator
+    (output_iterator, active_vid)
 }
 
 fn construct_outputs<'query, V: 'query>(
@@ -750,7 +750,10 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
         // all its outputs are `null`, including its count.
         // With a source but no elements, this fold's count is `0` while
         // all outputs inside the fold (including nested counts) are empty lists.
-        let fold_elements = &extras.folded_contexts[&fold_eid];
+        let fold_elements = extras
+            .folded_contexts
+            .get_mut(&fold_eid)
+            .expect("fold elements were recorded before computing outputs");
         let source_exists = fold_elements.is_some();
         debug_assert_eq!(
             // Two ways to check if the `@fold` is inside an `@optional` that didn't exist:
@@ -782,16 +785,10 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
 
         let outputs = &fold.component.outputs;
 
-        // Keep the vector in `extras.folded_contexts` so later filters can use
-        // its length as the fold's count. Clone it so we can pass
-        // the output iterator to `resolve_output_properties()` when needed.
-        // That requires an iterator valid for `'query`, which can outlive `ctx`.
-        let elements = fold_elements.clone().unwrap_or_default();
-
         // Set the defaults directly to avoid unnecessary adapter calls.
         // Even with an empty iterator, `resolve_output_properties()` calls
         // `resolve_property()` once per property output.
-        if elements.is_empty() {
+        let Some(elements) = fold_elements.as_mut().filter(|elements| !elements.is_empty()) else {
             // This fold is either empty (`Some(vec![])`) or non-existent (`None`).
             // Initialize the correct default value based on which of those two is the case.
             let default_value = source_exists.then(|| ValueOrVec::Vec(Vec::new()));
@@ -819,38 +816,58 @@ fn compute_fold<'query, AdapterT: Adapter<'query> + 'query>(
                 queue.extend(inner_fold.component.folds.values());
             }
             return ctx;
-        }
+        };
 
         let element_count = elements.len();
-        let mut output_iterator: ContextIterator<'query, AdapterT::Vertex> =
-            Box::new(elements.into_iter());
+        let mut columns: Vec<_> =
+            (0..outputs.len()).map(|_| Vec::with_capacity(element_count)).collect();
+
         if let Some((adapter, carrier, active_vid)) = &mut inputs_for_direct_component_outputs {
-            output_iterator = resolve_output_properties(
+            // Later filters can use the length of `elements` as the fold count.
+            // The output iterator must be valid for `'query`, so it can't borrow
+            // from `ctx`. Since property resolvers return every context in order,
+            // we can move the elements out and put them back without cloning them.
+            let (output_iterator, last_output_vid) = resolve_output_properties(
                 adapter.as_ref(),
                 carrier,
                 &fold.component,
                 *active_vid,
-                output_iterator,
+                Box::new(std::mem::take(elements).into_iter()),
             );
+
+            elements.reserve_exact(element_count);
+
+            // `DataContext::map()` on the parent also visits each element's active vertex.
+            // If resolving outputs changed the active `Vid`, restore the traversal's
+            // final `Vid`, even if `@optional` left that vertex missing.
+            for mut folded_context in
+                activate_if_needed(output_iterator, last_output_vid, *active_vid)
+            {
+                // `resolve_output_properties()` produces values in the same order
+                // that `outputs.keys()` visits output names, including aliases.
+                // That lets us fill the columns here and name them by position below.
+                // The length check rules out silent truncation by `zip()`.
+                assert_eq!(folded_context.values.len(), columns.len());
+                for (column, value) in
+                    columns.iter_mut().zip(std::mem::take(&mut folded_context.values))
+                {
+                    column.push(ValueOrVec::Value(value));
+                }
+                // Put the context back, since earlier we used `std::mem::take`
+                // to take it from `elements`.
+                elements.push(folded_context);
+            }
+            debug_assert_eq!(elements.len(), element_count);
         }
 
-        let mut columns: Vec<_> =
-            (0..outputs.len()).map(|_| Vec::with_capacity(element_count)).collect();
         let mut nested_columns = BTreeMap::new();
-        for folded_context in output_iterator {
-            // `resolve_output_properties()` produces values in the same order
-            // that `outputs.keys()` visits output names, including aliases.
-            // That lets us fill the columns here and name them by position below.
-            // The length check rules out silent truncation by `zip()`.
-            assert_eq!(folded_context.values.len(), columns.len());
-            for (column, value) in columns.iter_mut().zip(folded_context.values) {
-                column.push(ValueOrVec::Value(value));
-            }
-
-            // Each element has an entry for every nested output.
-            // A missing source contributes `null` so later values stay aligned.
-            if let Some(element_extras) = folded_context.extras {
-                for (key, value) in element_extras.folded_values {
+        if !fold.component.folds.is_empty() {
+            for folded_context in elements {
+                assert!(folded_context.values.is_empty());
+                let element_extras = folded_context.extras.as_mut().expect("missing nested fold");
+                // Each element has an entry for every nested output.
+                // A missing source contributes `null` so later values stay aligned.
+                for (key, value) in std::mem::take(&mut element_extras.folded_values) {
                     nested_columns
                         .entry(key)
                         .or_insert_with(|| Vec::with_capacity(element_count))

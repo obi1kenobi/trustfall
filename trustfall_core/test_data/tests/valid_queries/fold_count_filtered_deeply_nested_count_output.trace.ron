@@ -230,9 +230,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(3), "nested_counts"): Some(Value(Uint64(2))),
-                },
               ),
             ]),
           },
@@ -289,9 +286,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "nested_counts"): Some(Value(Uint64(2))),
                 },
               ),
             ]),
@@ -509,9 +503,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(3), "nested_counts"): Some(Value(Uint64(3))),
-                },
               ),
             ]),
           },
@@ -580,9 +571,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(3), "nested_counts"): Some(Value(Uint64(3))),
                 },
               ),
             ]),

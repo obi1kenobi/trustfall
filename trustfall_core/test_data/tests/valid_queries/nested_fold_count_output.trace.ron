@@ -653,13 +653,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "multiplecount"): Some(Value(Uint64(2))),
-                  (Eid(2), "multiples"): Some(Vec([
-                    Value(Int64(4)),
-                    Value(Int64(6)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Prime(PrimeNumber(3))),
@@ -691,13 +684,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "multiplecount"): Some(Value(Uint64(2))),
-                  (Eid(2), "multiples"): Some(Vec([
-                    Value(Int64(6)),
-                    Value(Int64(9)),
-                  ])),
                 },
               ),
             ]),
@@ -772,13 +758,6 @@ TestInterpreterOutputTrace(
                     ),
                   ]),
                 },
-                folded_values: {
-                  (Eid(2), "multiplecount"): Some(Value(Uint64(2))),
-                  (Eid(2), "multiples"): Some(Vec([
-                    Value(Int64(4)),
-                    Value(Int64(6)),
-                  ])),
-                },
               ),
               SerializableContext(
                 active_vertex: Some(Prime(PrimeNumber(3))),
@@ -810,13 +789,6 @@ TestInterpreterOutputTrace(
                       },
                     ),
                   ]),
-                },
-                folded_values: {
-                  (Eid(2), "multiplecount"): Some(Value(Uint64(2))),
-                  (Eid(2), "multiples"): Some(Vec([
-                    Value(Int64(6)),
-                    Value(Int64(9)),
-                  ])),
                 },
               ),
             ]),
